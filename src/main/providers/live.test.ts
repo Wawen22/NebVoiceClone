@@ -13,6 +13,63 @@ interface Payload {
 }
 function reply(content: unknown = decision, cost: number | null = 0.002): Response { return new Response(JSON.stringify({ choices: [{ message: { content: typeof content === 'string' ? content : JSON.stringify(content) }, finish_reason: 'stop' }], usage: { cost } })) }
 
+it('anchors the human speaker independently of NEB labels, interviewer identity and saved style', async () => {
+  let payload!: Payload
+  const transcript = "Ciao, Mohamed Radwane. Sono Zara, un'intelligenza artificiale. Qual è il problema tecnico più difficile che hai risolto?"
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { payload = JSON.parse(String(init.body)); return reply(decision) })
+  const result = await generateLiveTurn({ ...request, audioPcm: undefined, transcript, background: DEFAULT_LIVE_CONFIG.background, persona: DEFAULT_LIVE_CONFIG.persona,
+    profile: DEFAULT_LIVE_CONFIG.profiles.find(p => p.id === 'free')!, history: [{ role: 'neb', text: "Mi chiamo Neb, non Mohamed Radwane. Io sono un'AI.", partial: true }] }, { apiKey: 'test' })
+  expect(result).toMatchObject({ action: 'speak', transcript, text: decision.text })
+  const system = payload.messages[0].content
+  expect(system).toContain("NEB/neb è l'etichetta tecnica")
+  expect(system).toContain('Non correggere spontaneamente il nome')
+  expect(system).toContain('sta descrivendo se stesso')
+  expect(system).toContain('un errore di ruolo')
+  expect(system).not.toContain('Interpreta Neb')
+  expect(system).not.toContain(transcript)
+  expect(JSON.parse(payload.messages[1].content as string).transcript).toBe(transcript)
+})
+
+it('repairs the reported AI reply before authorizing speech without re-uploading audio', async () => {
+  const payloads: Payload[] = []
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    payloads.push(JSON.parse(String(init.body)))
+    return reply({ ...decision, text: payloads.length === 1 ? "Ciao Zara. Mi chiamo Neb, non Mohamed Radwane. Io sono un'AI e non ho esperienze personali." : decision.text })
+  })
+  const result = await generateLiveTurn(request, { apiKey: 'test' })
+  expect(result).toMatchObject({ action: 'speak', text: decision.text, transcript: decision.transcript, repairAttempted: true, validationIssue: expect.stringContaining('anagrafica'), costUsd: 0.004 })
+  expect(payloads).toHaveLength(2)
+  expect(payloads[1].messages[0].content).toContain('Correzione richiesta: Decisione NEB Live non valida: Correzione anagrafica non richiesta')
+  expect(JSON.parse(payloads[1].messages[1].content as string).transcript).toBe(decision.transcript)
+  expect(JSON.stringify(payloads[1])).not.toContain('input_audio')
+  expect(result.qwenSteps?.map(step => step.kind)).toEqual(['decision', 'repair'])
+})
+
+it.each(['audio', 'text', 'opening', 'visual'] as const)('never authorizes repeated AI leakage for %s input', async input => {
+  const fetcher = vi.fn(async () => reply({ ...decision, text: 'As an AI, I cannot have personal experiences.' }))
+  vi.stubGlobal('fetch', fetcher)
+  const turn: LiveTurnRequest = input === 'audio' ? request : { ...request, audioPcm: undefined,
+    ...(input === 'text' ? { transcript: decision.transcript } : input === 'opening' ? { opening: true } : { visualOnly: true, materials: [{ id: 'code', name: 'Snippet', kind: 'text', text: 'const n = 1', addedAt: 1 }] }) }
+  expect(await generateLiveTurn(turn, { apiKey: 'test' })).toMatchObject({ action: 'wait', text: '', retryable: true, repairAttempted: true, costUsd: 0.004 })
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
+it('does not add another model request for valid first-person speech', async () => {
+  const fetcher = vi.fn(async () => reply(decision))
+  vi.stubGlobal('fetch', fetcher)
+  expect(await generateLiveTurn(request, { apiKey: 'test' })).toMatchObject({ action: 'speak', text: decision.text })
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+it('repairs an unrequested name correction even when the model no longer claims to be AI', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(reply({ ...decision, text: 'Mi chiamo Neb, non Mohamed Radwane. Lavoro nello sviluppo web.' }))
+    .mockResolvedValueOnce(reply(decision))
+  vi.stubGlobal('fetch', fetcher)
+  expect(await generateLiveTurn(request, { apiKey: 'test' })).toMatchObject({ action: 'speak', text: decision.text, repairAttempted: true, validationIssue: expect.stringContaining('anagrafica') })
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
 it('requests only speech-critical output and accepts a decision without an internal explanation', async () => {
   let payload!: Payload
   vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { payload = JSON.parse(String(init.body)); return reply({ action: 'speak', transcript: decision.transcript, text: decision.text }) })
