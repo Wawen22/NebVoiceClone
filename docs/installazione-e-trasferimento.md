@@ -1,0 +1,66 @@
+# Installazione e trasferimento — NEB Voice Console 0.3.4
+
+## Installazione su Windows
+
+Esegui `NEB-Voice-Console-Setup-0.3.4.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
+
+L'installer non contiene chiavi API, registrazioni personali o impostazioni. Non è firmato con un certificato di distribuzione; Windows può mostrare un avviso di autore sconosciuto.
+
+## Esporta i tuoi dati dal PC attuale
+
+**Procedura rapida dal kit:** dopo aver installato NEB anche sul PC attuale e chiuso l'app, fai doppio clic su `Esporta-i-miei-dati.cmd`. Scegli la password: verrà creato `NEB-backup.nebbackup` accanto allo script. Copia la cartella sull'altro PC, installa NEB, poi fai doppio clic su `Importa-i-miei-dati.cmd`. Mantieni script e backup in una cartella scrivibile, per esempio sul desktop. Per un secondo backup rinomina o sposta il precedente.
+
+1. Installa questa versione anche sul PC attuale. Il profilo esistente in `%APPDATA%\neb-voice-console` viene mantenuto.
+2. Chiudi tutte le finestre di NEB.
+3. Apri **Windows PowerShell**, entra nella cartella contenente `Trasferisci-NEB.ps1` ed esegui, adattando il percorso del backup:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\Trasferisci-NEB.ps1 -Azione Esporta -Archivio "$env:USERPROFILE\Desktop\NEB-backup.nebbackup" -EnvFile "$env:LOCALAPPDATA\NEBVoiceConsole\dev\.env.local"
+   ```
+
+   `-EnvFile` serve per la prima migrazione dall'app di sviluppo, che usa `.env.local`. Se quel file è nel worktree, usa il suo percorso. Nei trasferimenti successivi dall'app installata ometti `-EnvFile`: le chiavi importate sono già salvate cifrate.
+
+4. Scegli e conferma una password di almeno 12 caratteri. Non viene mostrata né salvata. Conserva la password separatamente: senza di essa il backup non si può recuperare.
+5. Copia installer, script e file `.nebbackup` sull'altro PC. Il backup include credenziali e riferimento vocale Fish; condividilo solo con chi deve usare questi dati.
+
+Lo script rileva l'installazione standard. Se hai scelto un'altra cartella, aggiungi `-Eseguibile 'D:\percorso\NEB Voice Console.exe'`. Lo script è incluso anche nella sottocartella `resources` dell'installazione.
+
+## Ripristina sull'altro PC
+
+1. Installa NEB con lo stesso installer e tieni l'app chiusa.
+2. Da Windows PowerShell, nella cartella con script e backup:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\Trasferisci-NEB.ps1 -Azione Importa -Archivio .\NEB-backup.nebbackup
+   ```
+
+3. Scrivi `RIPRISTINA` e inserisci la password. Il ripristino sostituisce il profilo locale; i dati precedenti vengono conservati nella cartella `before-transfer-...` indicata al termine.
+4. Avvia NEB dal desktop. Verifica le chiavi e fai una breve prova vocale.
+
+## Che cosa viene trasferito
+
+- Tutte le impostazioni e i profili Gemini delle tre chiavi, compresi ID e selezione della voce clonata.
+- Chiavi Gemini, OpenRouter e Simli presenti nell'ambiente di origine, più l'eventuale chiave Gemini aggiuntiva salvata.
+- Campione, trascrizione e profilo Fish già salvati nell'app.
+- Progetti Outlier, configurazione NEB Live, impostazioni locali dell'interfaccia (zoom, avatar, posizione anteprima, barra progetti) e configurazione dell'uscita avatar.
+
+Il backup usa AES-256-GCM e una chiave derivata dalla password con scrypt. All'importazione le credenziali vengono ricifrate con la protezione locale di Windows. Non basta copiare i file originali cifrati: sono legati all'utente Windows.
+
+Le voci Gemini rimangono sul progetto Google originale: il trasferimento conserva gli ID e le chiavi per accedervi, non crea una copia del modello vocale. Accesso API, disponibilità e scadenze del provider continuano ad applicarsi. Occorre una connessione Internet.
+
+## Da riconfigurare sul nuovo PC
+
+- **Audio:** cuffie, microfono e cavo virtuale hanno ID diversi. L'uscita Console viene riportata al dispositivo predefinito. Installa l'eventuale VB-CABLE e seleziona i dispositivi corretti anche in NEB Live e nel browser.
+- **Outlier / Edge:** carica l'estensione dalla cartella `resources\browser-extension` dell'installazione e configura il collegamento dall'app con l'ID dell'estensione. L'installer include sorgente e script del Native Host; NEB lo compila e registra sul nuovo PC. La connessione e i token della macchina precedente non sono trasferiti.
+- **OBS:** installa OBS e il cavo virtuale se li usi; configura scena, sorgente browser e webcam virtuale. Il backup non installa driver o programmi esterni e non esporta i profili OBS.
+- I file audio originali sul disco, i documenti esterni, le conversazioni non salvate, i cookie e gli accessi ai siti web non sono inclusi. Il riferimento Fish salvato nell'app è incluso.
+
+## Aggiungere un'altra voce Gemini
+
+In **Impostazioni**, seleziona la chiave/progetto da usare. Premi prima **Esporta profilo** per conservare l'attuale voce. Nel pannello **Crea la tua voce**, registra o carica 10–30 secondi di parlato naturale e una registrazione separata della stessa persona adulta che legga esattamente il consenso mostrato. Inserisci un nome, conferma il consenso e premi **CREA VOCE**.
+
+Questa versione mantiene **una voce personale per chiave**. Una nuova clonazione sulla stessa chiave sostituisce il profilo locale attivo; per tornare a quello precedente usa **Importa profilo** con la stessa chiave/progetto. Le altre chiavi mantengono le proprie voci. Non elimina la voce precedente dal progetto Google.
+
+## Per lo sviluppo
+
+Da Windows, dopo la sincronizzazione dei sorgenti e l'installazione delle dipendenze (`npm ci`), `npm run dist:win` produce l'installer in `dist`. `npm run pack:win` produce la cartella verificabile `dist\win-unpacked`. Per l'app di sviluppo continua a usare `scripts\run-windows.ps1` da Windows PowerShell.

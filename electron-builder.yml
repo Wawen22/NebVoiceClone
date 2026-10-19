@@ -1,0 +1,38 @@
+appId: it.neb.voiceconsole
+productName: NEB Voice Console
+asar: true
+directories:
+  output: dist
+files:
+  - out/**/*
+  - package.json
+extraResources:
+  - from: browser-extension
+    to: browser-extension
+  - from: scripts/outlier
+    to: scripts/outlier
+    filter:
+      - NativeHost.cs
+      - setup-host.ps1
+      - remove-host.ps1
+  - from: scripts/distribution/Trasferisci-NEB.ps1
+    to: Trasferisci-NEB.ps1
+  - from: scripts/distribution/Esporta-i-miei-dati.cmd
+    to: Esporta-i-miei-dati.cmd
+  - from: scripts/distribution/Importa-i-miei-dati.cmd
+    to: Importa-i-miei-dati.cmd
+  - from: docs/installazione-e-trasferimento.md
+    to: LEGGIMI.md
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  signAndEditExecutable: false
+  artifactName: NEB-Voice-Console-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false

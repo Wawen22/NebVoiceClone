@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, shell } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, shell } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { loadEnvFile } from 'node:process'
@@ -6,10 +6,16 @@ import { registerIpc } from './ipc/registerIpc'
 import { WindowPresentationController } from './windowPresentation'
 import { registerOutlierIpc } from './outlier/registerOutlierIpc'
 import { AvatarOutputRelay } from './avatar/outputRelay'
+import { loadPortableEnvironment } from './config/portableEnvironment'
+import { runTransferCommand } from './config/transferCommand'
 
-const localEnv = join(process.cwd(), '.env.local')
+const transferRequest = process.env.NEB_TRANSFER_REQUEST
+delete process.env.NEB_TRANSFER_REQUEST
+const localEnv = process.env.NEB_ENV_FILE || join(process.cwd(), '.env.local')
 if (existsSync(localEnv)) loadEnvFile(localEnv)
 
+// Keep the development profile after productName is added to the installer.
+app.setPath('userData', join(app.getPath('appData'), 'neb-voice-console'))
 const instance = process.env.NEB_INSTANCE
 if (instance && instance !== 'dev' && /^[A-Za-z0-9_-]+$/.test(instance)) {
   const dataDirectory = join(app.getPath('appData'), `neb-voice-console-${instance}`)
@@ -64,7 +70,25 @@ function createWindow(): void {
   mainWindow.on('closed', () => { mainWindow = null })
 }
 
+const transferMode = process.argv.includes('--neb-transfer')
+const ownsLock = app.requestSingleInstanceLock()
+if (!ownsLock) {
+  if (transferMode) process.stderr.write('Chiudi NEB prima del backup o del ripristino.\n')
+  app.exit(1)
+}
+app.on('second-instance', () => { mainWindow?.show(); mainWindow?.focus() })
+
 app.whenReady().then(async () => {
+  if (!ownsLock) return
+  try {
+    if (transferMode) { await runTransferCommand(transferRequest); app.exit(0); return }
+    await loadPortableEnvironment()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Impossibile caricare i dati trasferiti.'
+    if (transferMode) process.stderr.write(message + '\n')
+    else dialog.showErrorBox('NEB Voice Console', message)
+    app.exit(1); return
+  }
   avatarOutput = new AvatarOutputRelay({ userData: app.getPath('userData') })
   await avatarOutput.start()
   outlier = registerOutlierIpc(() => mainWindow?.webContents)

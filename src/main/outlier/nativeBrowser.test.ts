@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
+import { runPowershellFixture } from './powershellFixture.testHelper'
 
 const powershell = process.platform === 'win32' ? 'powershell.exe' : '/mnt/c/windows/System32/WindowsPowerShell/v1.0/powershell.exe'
 
@@ -28,7 +28,7 @@ $results = foreach ($name in @('msedge', 'chrome', 'firefox', 'NEBVoiceConsole')
 }
 ConvertTo-Json -InputObject @($results) -Compress
 `
-  const output = execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { input: encodedSource, encoding: 'utf8', timeout: 30_000, windowsHide: true })
+  const output = runPowershellFixture(powershell, script, encodedSource)
   expect(JSON.parse(output.trim())).toEqual([
     { process: 'msedge', window: 41, accepted: true },
     { process: 'chrome', window: 41, accepted: true },

@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
+import { runPowershellFixture } from './powershellFixture.testHelper'
 
 const powershell = process.platform === 'win32' ? 'powershell.exe' : '/mnt/c/windows/System32/WindowsPowerShell/v1.0/powershell.exe'
 
@@ -35,7 +35,7 @@ $results = foreach ($scenario in @('both-own', 'chrome-foreign', 'edge-foreign',
 }
 ConvertTo-Json -InputObject @($results) -Compress -Depth 4
 `
-  const output = execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { input: source, encoding: 'utf8', timeout: 30_000, windowsHide: true })
+  const output = runPowershellFixture(powershell, script, source)
   const edge = 'HKCU:\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\com.nebvoice.outlier'
   const chrome = 'HKCU:\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.nebvoice.outlier'
   expect(JSON.parse(output.trim())).toEqual([

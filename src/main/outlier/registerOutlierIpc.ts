@@ -13,7 +13,7 @@ import { insertionLocked, parseInsertionRequest, type OutlierSetup } from '../..
 const execute = promisify(execFile)
 export function registerOutlierIpc(getWebContents: () => WebContents | undefined): { controller: InsertionController; close: () => void; initialize: () => Promise<void> } {
   const supported = process.platform === 'win32'
-  const root = app.isPackaged ? app.getAppPath() : resolve(__dirname, '../..')
+  const root = app.isPackaged ? process.resourcesPath : resolve(__dirname, '../..')
   const extensionPath = join(root, 'browser-extension')
   const hostDirectory = join(app.getPath('userData'), 'outlier-host')
   const configPath = join(hostDirectory, 'connection.json')

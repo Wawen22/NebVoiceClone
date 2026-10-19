@@ -103,3 +103,7 @@ Settings live in Electron's user data directory and contain no secrets. The opti
 ## Known limitations
 
 Gemini voice replication is verified on the user's project: the stateful clone **Voce di Neb** was created and generated speech was successfully played through VB-CABLE and monitored on the Jabra headset. The project is on Gemini API Tier 1 with prepaid billing. Conversation Mode does not automate Edge, detect turns, save text history, switch Windows devices, or add other TTS providers. The manual desktop smoke script (`node scripts/smoke-desktop.mjs`) makes one real Gemini TTS request and is not part of automated tests.
+
+## Installer e trasferimento su un altro PC
+
+È disponibile una distribuzione Windows con installer e backup cifrato di impostazioni, chiavi e voci. Vedi [installazione e trasferimento](docs/installazione-e-trasferimento.md) per la procedura completa e le istruzioni per aggiungere un'altra voce clonata.
