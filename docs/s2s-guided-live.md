@@ -62,7 +62,7 @@ Il risultato propone le cinque dimensioni — Overall, Audio Quality, Conversati
 
 Verifica **Audio Quality, Conversational Dynamics, latenza e interruzioni nella Timeline ufficiale**. I tempi della trascrizione o della generazione Qwen/TTS non dimostrano latenza del modello o perdita del turno. Senza audio di entrambi i modelli il confronto sonoro resta non verificabile; una trascrizione non dimostra accento, prosodia o naturalezza. Gli appunti sono osservazioni soggettive e possono richiedere conferma.
 
-Il playbook segnala il divieto di contenuti AI per prompt e rationale nelle submission reali. L'interfaccia espone questo vincolo d'uso: piano e bozza sono contenuti generati con AI e vanno usati secondo le regole del progetto. NEB non seleziona i voti, non compila i campi del sito e non invia submission. La verifica e ogni eventuale operazione sul sito restano manuali.
+L'utente ha confermato l'autorizzazione degli admin a usare AI per prompt, piani e rationale. La restrizione storica del playbook del 16 ottobre è quindi superata per questo workflow e non viene applicata alla generazione. Restano validi i criteri di valutazione e di evidenza. NEB non seleziona i voti, non compila i campi del sito e non invia submission. La verifica e ogni eventuale operazione sul sito restano manuali.
 
 Il costo mostrato somma i costi restituiti dalle richieste di preparazione e analisi riuscite. Richieste annullate o fallite possono comunque avere un costo non incluso nel totale.
 

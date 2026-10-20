@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { guardReviewEvidence, runS2SReview } from './s2sReview'
+import { guardReviewEvidence, runS2SReview, S2S_AI_AUTHORIZATION } from './s2sReview'
 import { newReviewSession, type ReviewReport } from '../../shared/s2sReview'
 import { generateLiveTurn } from './live'
 import { DEFAULT_LIVE_CONFIG } from '../../shared/live'
@@ -33,6 +33,10 @@ it('uses multimodal Gemini with the complete rubric and extracts screenshot dura
   const result = await runS2SReview({ requestId: 'plan', operation: 'plan', session }, { apiKey: 'fixture' })
   expect(result).toMatchObject({ plan: 'Piano naturale', openingText: 'Ciao, mi aiuti a capire questo brano?', minMinutes: 5, maxMinutes: 8, costUsd: 0.03, model: 'google/gemini-3.8-flash' })
   expect(JSON.stringify(calls[0])).toContain('PLAYBOOK DEFINITIVO UNICO')
+  const system = (calls[0].messages as { role: string; content: string }[])[0].content
+  expect(system.endsWith(S2S_AI_AUTHORIZATION)).toBe(true)
+  expect(system).not.toContain('va ricordata come limite d’uso')
+  expect(system).not.toContain("La UI mostra già l'avvertenza sull'uso AI")
   expect(JSON.stringify(calls[0])).not.toContain('fixture')
 })
 it('does not apply truncated or incomplete analysis and supports cancellation', async () => {
