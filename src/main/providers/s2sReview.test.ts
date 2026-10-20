@@ -39,6 +39,19 @@ it('uses multimodal Gemini with the complete rubric and extracts screenshot dura
   expect(system).not.toContain("La UI mostra già l'avvertenza sull'uso AI")
   expect(JSON.stringify(calls[0])).not.toContain('fixture')
 })
+it('extracts fields from images separately from planning without sending personal notes or the rubric', async () => {
+  let body: Record<string, unknown> = {}
+  const extraction = { scenario: 'Knowledge & Learning · Italiano', whatToDo: 'Leggi e riassumi.', skills: 'Metodo socratico', minMinutes: 5, maxMinutes: 8, targetTurns: null, warnings: [] }
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { body = JSON.parse(String(init.body)); return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(extraction) } }], usage: { cost: 0.001 } })) })
+  const session = newReviewSession(); session.notes = 'Private note'
+  session.scenarioImages = [{ name: 'scenario.png', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC' }]
+  const result = await runS2SReview({ requestId: 'extract', operation: 'extract', session }, { apiKey: 'fixture' })
+  expect(result.extraction).toEqual(extraction); expect(result.plan).toBeUndefined()
+  expect(JSON.stringify(body)).toContain('image_url')
+  expect(JSON.stringify(body)).not.toContain('PLAYBOOK DEFINITIVO UNICO')
+  expect(JSON.stringify(body)).not.toContain('Private note')
+  expect((body.response_format as { json_schema: { name: string } }).json_schema.name).toBe('s2s_scenario_fields')
+})
 it('does not apply truncated or incomplete analysis and supports cancellation', async () => {
   const session = newReviewSession(); session.scenario = 'Scenario'
   vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '{}' } }] })))

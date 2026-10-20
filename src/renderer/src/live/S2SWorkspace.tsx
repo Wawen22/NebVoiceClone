@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Clipboard, Download, ImagePlus, LoaderCircle, Pause, Play, Plus, Square, Trash2, Upload, X } from 'lucide-react'
-import { newReviewSession, parseReviewSession, targetMinutes, turnRange, type ReviewSession, type ReviewStage, type Subject } from '../../../shared/s2sReview'
+import { applyScenarioExtraction, newReviewSession, parseReviewSession, scenarioOverrides, targetMinutes, turnRange, type ReviewRequest, type ReviewSession, type ReviewStage, type ScenarioField, type Subject } from '../../../shared/s2sReview'
 import type { LiveConfig } from '../../../shared/live'
 import type { LiveImageData } from '../../../shared/liveMaterials'
 import type { LiveConversation } from './useLiveConversation'
@@ -25,6 +25,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, o
   const [busy, setBusy] = useState(''), [subject, setSubject] = useState<Subject | null>(null), [tab, setTab] = useState<Subject>('A')
   const [audioOpen, setAudioOpen] = useState(false), [turn, setTurn] = useState(1), [now, setNow] = useState(performance.now())
   const [replace, setReplace] = useState(false)
+  const [extractionStatus, setExtractionStatus] = useState('')
   const mounted = useRef(true), request = useRef<string | null>(null), subjectRef = useRef<Subject | null>(null)
   const frames = useRef<Uint8Array[]>([]), capture = useRef({ bytes: 0, sequence: -1, captureId: '', segmentAt: 0, warning: '' })
   const currentLive = useRef(live); currentLive.current = live
@@ -43,6 +44,10 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, o
   }
   function patch(p: Partial<ReviewSession>): void { if (request.current) return; update(s => ({ ...s, ...p, ...(p.report === null && s.stage === 'result' && !p.stage ? { stage: 'evidence' as const } : {}) })) }
   function patchRun(model: Subject, p: Partial<ReviewSession['runs']['A']>): void { if (request.current) return; update(s => ({ ...s, report: null, ...(s.stage === 'result' ? { stage: 'evidence' as const } : {}), runs: { ...s.runs, [model]: { ...s.runs[model], ...p } } })) }
+  function editScenario(p: Partial<Pick<ReviewSession, ScenarioField>>): void {
+    const overrides = [...new Set([...scenarioOverrides(state.current), ...Object.keys(p) as ScenarioField[]])]
+    patch({ ...p, scenarioOverrides: overrides, ...('minMinutes' in p || 'maxMinutes' in p ? { durationSource: 'manual' as const } : {}), plan: '', openingText: '', confirmed: false })
+  }
   function flushAudio(): void {
     const model = subjectRef.current
     if (!model || !frames.current.length) return
@@ -85,17 +90,19 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, o
     if (frames.current.length >= 600) flushAudio()
   }), [])
 
-  async function generate(operation: 'plan' | 'analyze'): Promise<void> {
+  async function generate(operation: ReviewRequest['operation']): Promise<void> {
     if (request.current || subjectRef.current || live.isLocked()) return
-    const id = crypto.randomUUID(); request.current = id; setBusy(operation === 'plan' ? 'Preparazione del piano…' : 'Analisi di A e B…'); setError('')
+    if (operation === 'extract') setExtractionStatus('')
+    const id = crypto.randomUUID(); request.current = id; setBusy(operation === 'extract' ? 'Lettura screenshot e compilazione campi…' : operation === 'plan' ? 'Preparazione del piano…' : 'Analisi di A e B…'); setError('')
     try {
       const input = parseReviewSession(state.current)
       await window.neb.saveS2SReview(input)
       if (request.current !== id) return
       const result = await window.neb.runS2SReview({ requestId: id, operation, session: input })
-      if (request.current !== id || !mounted.current) return
-      update(s => ({ ...s, model: result.model, costUsd: s.costUsd === null || result.costUsd === null ? null : s.costUsd + result.costUsd,
+      if (request.current !== id || !mounted.current || state.current.id !== input.id) return
+      update(s => ({ ...(result.extraction ? applyScenarioExtraction(s, result.extraction) : s), model: result.model, costUsd: s.costUsd === null || result.costUsd === null ? null : s.costUsd + result.costUsd,
         ...(result.plan ? { plan: result.plan, openingText: result.openingText ?? '', minMinutes: result.minMinutes ?? s.minMinutes, maxMinutes: result.maxMinutes ?? s.maxMinutes, confirmed: false, stage: 'plan' as const } : {}), ...(result.report ? { report: result.report, stage: 'result' as const } : {}) }))
+      if (result.extraction) setExtractionStatus('Screenshot analizzato. Controlla i campi compilati prima di preparare il piano.')
     } catch (e) { if (request.current === id && mounted.current) setError(message(e)) }
     finally { if (request.current === id) { request.current = null; if (mounted.current) setBusy('') } }
   }
@@ -128,20 +135,19 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, o
     else patch({ stage: model === 'A' ? 'B' : 'evidence' })
   }
   async function addImage(file?: File, paste = false): Promise<void> {
-    if (busy) return
+    if (busy || request.current) return
     const s = state.current, isScenario = s.stage === 'scenario', model = selected
     const count = isScenario ? s.scenarioImages.length : s.runs[model].screenshots.length
     if (count >= (isScenario ? 4 : 6)) { setError('Rimuovi uno screenshot prima di aggiungerne un altro.'); return }
-    setBusy('Acquisizione screenshot…')
+    setBusy('Acquisizione screenshot…'); setError(''); setExtractionStatus('')
     try {
       if (file && (!file.size || file.size > 10 * 1024 * 1024)) throw new Error('Scegli un’immagine PNG/JPEG fino a 10 MB.')
       const image = paste ? await window.neb.readLiveClipboardImage() : await window.neb.importLiveImage(new Uint8Array(await file!.arrayBuffer()), file!.name.slice(0, 160))
       if (state.current.id !== s.id) return
-      if (isScenario) patch({ scenarioImages: [...state.current.scenarioImages, image] })
+      if (isScenario) { patch({ scenarioImages: [...state.current.scenarioImages, image] }); await generate('extract') }
       else patchRun(model, { screenshots: [...state.current.runs[model].screenshots, image] })
-      setError('')
     } catch (e) { setError(message(e)) }
-    finally { setBusy('') }
+    finally { if (!request.current) setBusy('') }
   }
   async function uploadAudio(files: FileList | null): Promise<void> {
     if (!files || busy || subject) return
@@ -173,18 +179,21 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, o
   }}>
     <nav className="s2s-steps" aria-label="Fasi della valutazione">{steps.map(([id, label], i) => <button type="button" key={id} aria-current={stage === id ? 'step' : undefined} disabled={locked || !allowed(id)} onClick={() => go(id)}><span>{i < stepIndex ? <Check size={13} /> : i + 1}</span>{label}</button>)}</nav>
     <div className="s2s-topline"><span role="status">{saveState} · Playbook v14</span><div><button className="secondary-button" disabled={!loaded || Boolean(busy)} onClick={() => { flushAudio(); download(state.current) }}><Download size={14} />Esporta sessione</button><button className="secondary-button" disabled={locked || !loaded} onClick={() => setReplace(true)}><Plus size={14} />Nuova valutazione</button></div></div>
-    {replace && <div className="s2s-replace" role="alert"><p>La nuova valutazione sostituirà quella salvata. Esporta prima per conservare audio, appunti e risultato.</p><button className="secondary-button" onClick={() => setReplace(false)}>Mantieni questa</button><button className="secondary-button" onClick={() => { const next = newReviewSession(); state.current = next; setSession(next); setSaveEnabled(true); setReplace(false); setError(''); live.newConversation() }}>Crea nuova valutazione</button></div>}
+    {replace && <div className="s2s-replace" role="alert"><p>La nuova valutazione sostituirà quella salvata. Esporta prima per conservare audio, appunti e risultato.</p><button className="secondary-button" onClick={() => setReplace(false)}>Mantieni questa</button><button className="secondary-button" onClick={() => { const next = newReviewSession(); state.current = next; setSession(next); setSaveEnabled(true); setReplace(false); setError(''); setExtractionStatus(''); live.newConversation() }}>Crea nuova valutazione</button></div>}
     {(error || live.error && inConversation) && <p className="neb-live-error" role="alert">{error || live.error}</p>}
     {busy && <div className="s2s-busy" role="status"><LoaderCircle size={16} className="s2s-spin" />{busy}<span>{session.model}</span>{request.current && <button className="secondary-button" onClick={cancel}>Annulla</button>}</div>}
     <div className={`s2s-body ${stage === 'scenario' || stage === 'plan' ? 's2s-preparation' : ''}`}>
       <main className="s2s-main">
-        {stage === 'scenario' && <div className="s2s-scroll s2s-form"><h3>Prepara la conversazione</h3><p>Incolla lo scenario completo oppure carica lo screenshot. Potrai rivedere e modificare il piano prima di iniziare.</p>
+        {stage === 'scenario' && <div className="s2s-scroll s2s-form"><h3>Prepara la conversazione</h3><p>Carica o incolla lo screenshot: scenario, What to do, skills e minuti vengono compilati automaticamente. Puoi correggere ogni campo prima di preparare il piano.</p>
           <fieldset disabled={!loaded || Boolean(busy)}>
             {attachControls}<ImageList images={images} remove={i => patch({ scenarioImages: session.scenarioImages.filter((_, index) => index !== i) })} />
-            <label>Scenario e istruzioni della task<textarea rows={3} maxLength={20000} value={session.scenario} onChange={e => patch({ scenario: e.target.value })} placeholder="Titolo, lingua, tipo di scenario e istruzioni visibili…" /></label>
-            <label>What to do<textarea rows={3} maxLength={20000} value={session.whatToDo} onChange={e => patch({ whatToDo: e.target.value })} placeholder="Puoi lasciarlo vuoto se è leggibile nello screenshot." /></label>
-            <label>Skills tested<input maxLength={8000} value={session.skills} onChange={e => patch({ skills: e.target.value })} placeholder="Competenze da testare, se non incluse nello screenshot" /></label>
-            <div className="s2s-duration"><label>Minuti minimi<input type="number" min={1} max={60} value={session.minMinutes} onChange={e => patch({ minMinutes: Number(e.target.value), durationSource: 'manual' })} /></label><label>Minuti massimi<input type="number" min={session.minMinutes} max={60} value={session.maxMinutes} onChange={e => patch({ maxMinutes: Number(e.target.value), durationSource: 'manual' })} /></label><label>Turni utente indicativi<input type="number" min={1} max={100} value={session.targetTurns} onChange={e => patch({ targetTurns: Number(e.target.value) })} /></label></div>
+            {session.scenarioImages.length > 0 && <button className="secondary-button" disabled={Boolean(busy)} onClick={() => void generate('extract')}>Rileggi screenshot</button>}
+            {extractionStatus && <p className="s2s-hint" role="status">{extractionStatus}</p>}
+            {Boolean(session.scenarioExtractionWarnings?.length) && <ul className="s2s-hint">{session.scenarioExtractionWarnings!.map((warning, i) => <li key={i}>{warning}</li>)}</ul>}
+            <label>Scenario e istruzioni della task<textarea aria-label="Scenario e istruzioni della task" rows={3} maxLength={20000} value={session.scenario} onChange={e => editScenario({ scenario: e.target.value })} placeholder="Titolo, lingua, tipo di scenario e istruzioni visibili…" /></label>
+            <label>What to do<textarea aria-label="What to do" rows={3} maxLength={20000} value={session.whatToDo} onChange={e => editScenario({ whatToDo: e.target.value })} placeholder="Compilato dallo screenshot, oppure inserisci le istruzioni." /></label>
+            <label>Skills tested<input maxLength={8000} value={session.skills} onChange={e => editScenario({ skills: e.target.value })} placeholder="Competenze da testare, se non incluse nello screenshot" /></label>
+            <div className="s2s-duration"><label>Minuti minimi<input type="number" min={1} max={60} value={session.minMinutes} onChange={e => editScenario({ minMinutes: Number(e.target.value) })} /></label><label>Minuti massimi<input type="number" min={session.minMinutes} max={60} value={session.maxMinutes} onChange={e => editScenario({ maxMinutes: Number(e.target.value) })} /></label><label>Turni utente indicativi<input type="number" min={1} max={100} value={session.targetTurns} onChange={e => editScenario({ targetTurns: Number(e.target.value) })} /></label></div>
             <p className="s2s-hint">Obiettivo: <strong>{targetMinutes(session)} minuti per modello</strong>. I turni sono un riferimento, non un minimo ufficiale. I minuti vengono estratti dallo scenario; se modifichi questi campi avranno precedenza.</p>
             <details><summary>Opzioni della UI attuale (facoltative)</summary><label>Dimensioni, etichette e severity disponibili<textarea rows={3} maxLength={12000} value={session.uiOptions} onChange={e => patch({ uiOptions: e.target.value })} placeholder="Incolla le opzioni effettivamente disponibili; altrimenti le proposte andranno verificate." /></label></details>
           </fieldset>
@@ -212,7 +221,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, o
           <label>Opzioni della UI finale (facoltative)<textarea rows={3} maxLength={12000} disabled={Boolean(busy)} value={session.uiOptions} onChange={e => patch({ uiOptions: e.target.value, report: null })} placeholder="Incolla dimensioni, cluster e severity visibili nella task attuale." /></label><p className="s2s-policy">La cattura live contiene l’audio della scheda, non la voce NEB. AQ, CD, latenza e interruzioni restano da confermare nella Timeline ufficiale.</p>
           <button className="primary-button" disabled={Boolean(busy) || live.locked} onClick={() => void generate('analyze')}>Analizza A e B<ArrowRight size={16} /></button><p className="s2s-hint">{session.model} · L’analisi parte solo da questo pulsante. Anche senza upload userà gli audio live disponibili. I costi di richieste fallite o annullate possono non essere inclusi.</p>
         </div>}
-        {stage === 'result' && session.report && <div className="s2s-scroll s2s-result"><h3>Valutazione A / B</h3><p className="s2s-hint">{session.model} · costo piano e analisi: {session.costUsd === null ? "non completo" : `$${session.costUsd.toFixed(4)}`} · live e richieste interrotte esclusi</p><p>{session.report.summary}</p><p className="s2s-warning">Proposte AI da verificare. Controlla le opzioni della task e le evidenze prima di selezionare i campi.</p>
+        {stage === 'result' && session.report && <div className="s2s-scroll s2s-result"><h3>Valutazione A / B</h3><p className="s2s-hint">{session.model} · costo screenshot, piano e analisi: {session.costUsd === null ? "non completo" : `$${session.costUsd.toFixed(4)}`} · live e richieste interrotte esclusi</p><p>{session.report.summary}</p><p className="s2s-warning">Proposte AI da verificare. Controlla le opzioni della task e le evidenze prima di selezionare i campi.</p>
           <h4>Dimensioni da selezionare</h4><div className="s2s-dimensions">{session.report.dimensions.map(d => <section key={d.name}><div><h4>{d.name}</h4><strong>{d.choice}</strong></div><p>{d.reason}</p><ul>{d.evidence.map((e, i) => <li key={i}>{e}</li>)}</ul></section>)}</div>
           <h4>Task Success</h4><p><strong>Model A · {session.report.taskSuccess.A}</strong> — {session.report.taskSuccess.reasonA}</p><p><strong>Model B · {session.report.taskSuccess.B}</strong> — {session.report.taskSuccess.reasonB}</p>
           <h4>Cluster proposti</h4>{!session.report.clusters.length && <p>Nessun cluster sufficientemente supportato.</p>}{session.report.clusters.map((c, i) => <section className="s2s-cluster" key={i}><h4>Model {c.model} · {c.label} · {c.severity}</h4><p>{c.reason}</p><ul>{c.evidence.map((e, j) => <li key={j}>{e}</li>)}</ul>{c.needsVerification && <p className="s2s-warning">Da verificare sulle evidenze ufficiali.</p>}</section>)}

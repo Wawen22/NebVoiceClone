@@ -12,6 +12,7 @@ export async function installReviewFixture(page) {
     window.neb.runS2SReview = async request => {
       f.reviewRequests.push(request)
       if (f.holdReview) await new Promise(resolve => { f.releaseReview = resolve })
+      if (request.operation === 'extract') return { model: 'google/gemini-3.8-flash', costUsd: 0.001, extraction: { scenario: 'Analisi guidata della comprensione del testo. Needs Italian. 5m–max 8m.', whatToDo: 'Riassumi un brano e chiedi aiuto con la comprensione. Valuta la guida socratica e chiedi come scrivere la risposta.', skills: 'Guida pedagogica, metodo socratico, formulazione della risposta', minMinutes: 5, maxMinutes: 8, targetTurns: null, warnings: [] } }
       if (request.operation === 'plan') return { model: 'google/gemini-3.8-flash', costUsd: 0.03, openingText: 'Ciao, vorrei ragionare su una domanda di comprensione.', minMinutes: 5, maxMinutes: 8,
         plan: 'Scenario: Knowledge & Learning — Comprensione del testo.\nLingua: italiano.\nDurata: 5–8 minuti, target 6,5 minuti.\nObiettivi comuni: chiedere aiuto su una domanda di comprensione, rispondere alle domande guida, riformulare la risposta scritta.\nApertura A/B equivalente: chiedere aiuto per capire un brano, senza leggere tutto il testo.\nAdattamento: seguire i suggerimenti realmente ricevuti e approfondire lo stesso tema con entrambi.\nChiusura: riepilogare ciò che si è capito senza introdurre prove aggiuntive.' }
       return { model: 'google/gemini-3.8-flash', costUsd: 0.08, report: { summary: 'Entrambi i modelli accompagnano la comprensione; il confronto richiede verifica sulla Timeline.',
@@ -27,15 +28,24 @@ export async function runReviewSmoke(page) {
   const root = path.resolve('.impeccable/review'); await mkdir(root, { recursive: true })
   const guided = page.getByRole('button', { name: 'S2S guidato', exact: true })
   await guided.click()
-  await page.getByLabel('Scenario e istruzioni della task').fill('Analisi guidata della comprensione del testo. Needs Italian. 5m–max 8m.')
-  await page.getByLabel('What to do', { exact: true }).fill('Riassumi un brano e chiedi aiuto con la comprensione. Valuta la guida socratica e chiedi come scrivere la risposta.')
-  await page.getByLabel('Skills tested', { exact: true }).fill('Guida pedagogica, metodo socratico, formulazione della risposta')
   await page.getByRole('button', { name: 'Incolla screenshot', exact: true }).click()
   await page.locator('.s2s-images img').waitFor()
+  await page.waitForFunction(() => document.querySelector('textarea[aria-label="What to do"]')?.value.includes('Riassumi un brano'))
+  assert((await page.getByLabel('Scenario e istruzioni della task').inputValue()).includes('Needs Italian'))
+  assert((await page.getByLabel('Skills tested', { exact: true }).inputValue()).includes('metodo socratico'))
+  assert.equal(await page.getByLabel('Minuti minimi', { exact: true }).inputValue(), '5')
+  assert.equal(await page.getByLabel('Minuti massimi', { exact: true }).inputValue(), '8')
+  assert.equal(await page.getByLabel('Turni utente indicativi', { exact: true }).inputValue(), '10')
+  assert.equal(await page.evaluate(() => fixture.reviewRequests.filter(r => r.operation === 'plan').length), 0, 'reading a screenshot must not create the plan')
+  await page.getByLabel('What to do', { exact: true }).fill('Correzione manuale da mantenere.')
+  await page.getByRole('button', { name: 'Rileggi screenshot', exact: true }).click()
+  await page.waitForFunction(() => fixture.reviewRequests.filter(r => r.operation === 'extract').length === 2)
+  await page.getByRole('button', { name: 'Prepara il piano', exact: true }).waitFor({ state: 'visible' })
+  assert.equal(await page.getByLabel('What to do', { exact: true }).inputValue(), 'Correzione manuale da mantenere.')
   await page.screenshot({ path: path.join(root, 'scenario-desktop.png'), fullPage: true })
   await page.getByRole('button', { name: 'Prepara il piano', exact: true }).click()
   await page.getByLabel('Piano modificabile').waitFor()
-  assert.equal(await page.evaluate(() => fixture.reviewRequests.length), 1)
+  assert.equal(await page.evaluate(() => fixture.reviewRequests.filter(r => r.operation !== 'extract').length), 1)
   await page.getByRole('button', { name: 'Conferma piano', exact: true }).click()
   await page.getByRole('button', { name: 'Avvia Model A', exact: true }).click()
   await page.waitForFunction(() => fixture.liveRequests.some(r => r.s2s?.subject === 'A' && r.opening))
@@ -67,7 +77,7 @@ export async function runReviewSmoke(page) {
   await page.waitForFunction(() => document.querySelector('.neb-live-state')?.textContent.includes('In ascolto'))
   await page.getByRole('button', { name: 'Termina Model B', exact: true }).click()
   await page.getByRole('button', { name: 'Analizza A e B', exact: true }).waitFor()
-  assert.equal(await page.evaluate(() => fixture.reviewRequests.length), 1, 'analysis must not start automatically')
+  assert.equal(await page.evaluate(() => fixture.reviewRequests.filter(r => r.operation !== 'extract').length), 1, 'analysis must not start automatically')
   await page.getByRole('group', { name: 'Evidenze per modello' }).getByRole('button', { name: 'Model A', exact: true }).click()
   await page.getByRole('button', { name: 'Aggiungi audio per turno (opzionale)', exact: true }).click()
   const audio = Buffer.alloc(44 + 3200); audio.write('RIFF'); audio.writeUInt32LE(audio.length - 8, 4); audio.write('WAVEfmt ', 8); audio.writeUInt32LE(16, 16); audio.writeUInt16LE(1, 20); audio.writeUInt16LE(1, 22); audio.writeUInt32LE(16000, 24); audio.writeUInt32LE(32000, 28); audio.writeUInt16LE(2, 32); audio.writeUInt16LE(16, 34); audio.write('data', 36); audio.writeUInt32LE(3200, 40)
@@ -84,6 +94,6 @@ export async function runReviewSmoke(page) {
   await page.screenshot({ path: path.join(root, 'result-desktop.png'), fullPage: true })
   await page.getByLabel('Appunti Model A', { exact: true }).fill('Nuova evidenza A da includere: rianalizzare.')
   await page.getByRole('button', { name: 'Analizza A e B', exact: true }).waitFor()
-  assert.equal(await page.evaluate(() => fixture.reviewRequests.length), 2, 'editing evidence invalidates the report without rerunning')
+  assert.equal(await page.evaluate(() => fixture.reviewRequests.filter(r => r.operation !== 'extract').length), 2, 'editing evidence invalidates the report without rerunning')
   console.log('S2S guided smoke passed: scenario/plan confirmation, A/B opening, separate notes and audio, manual analysis, upload turn mapping, evidence invalidation and compact controls.')
 }

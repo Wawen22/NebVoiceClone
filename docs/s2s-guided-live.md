@@ -17,8 +17,8 @@ Il piano e l'analisi finale usano `google/gemini-3.8-flash` attraverso OpenRoute
 
 ## Scenario, piano e apertura
 
-1. Inserisci **Scenario e istruzioni della task**, oppure usa **Carica scenario** o **Incolla screenshot**. Puoi aggiungere fino a quattro immagini PNG/JPEG, ciascuna fino a 10 MB. Compila **What to do** e **Skills tested** se non sono già leggibili nel materiale.
-2. Controlla **Minuti minimi**, **Minuti massimi** e **Turni utente indicativi**. La preparazione estrae i minuti dallo scenario o dallo screenshot; se modifichi i campi dei minuti, i valori manuali hanno precedenza. L'obiettivo per ciascun modello è la media tra minimo e massimo: per esempio, 5–15 minuti significa circa 10 minuti. I turni sono un riferimento operativo, non un minimo ufficiale.
+1. Usa **Carica scenario** o **Incolla screenshot**: la lettura con Gemini tramite OpenRouter parte subito e compila **Scenario e istruzioni della task**, **What to do**, **Skills tested** e i minuti leggibili. Puoi aggiungere fino a quattro immagini PNG/JPEG, ciascuna fino a 10 MB. I campi restano modificabili e le modifiche manuali vengono mantenute nelle letture successive. **Rileggi screenshot** permette di riprovare sulle immagini già allegate. La lettura non avvia il piano. Puoi anche inserire tutto manualmente senza screenshot.
+2. Controlla **Minuti minimi**, **Minuti massimi** e **Turni utente indicativi**. I valori manuali hanno precedenza. L'obiettivo per ciascun modello è la media tra minimo e massimo: per esempio, 5–15 minuti significa circa 10 minuti. Campi assenti o illeggibili vengono segnalati e mantengono il valore precedente. I turni vengono estratti solo se sono esplicitamente indicati come turni utente: altrimenti resta il riferimento indicativo, senza inventare un minimo ufficiale.
 3. Se le conosci, inserisci nelle opzioni facoltative le dimensioni, le etichette e le severity disponibili nella UI della task. Potrai aggiornarle prima dell'analisi finale.
 4. Premi **Prepara il piano**. Lo scenario e le immagini vengono inviati a OpenRouter per questa richiesta.
 5. Rivedi il **Piano modificabile**: lingua, materiale, eventuale risposta corretta, durata, obiettivi comuni, punti di adattamento e criterio di chiusura. Controlla le fonti e le parti estratte dalle immagini; il modello può sbagliare. Un materiale originale sintetico deve essere riconoscibile come tale.
@@ -64,7 +64,7 @@ Verifica **Audio Quality, Conversational Dynamics, latenza e interruzioni nella 
 
 L'utente ha confermato l'autorizzazione degli admin a usare AI per prompt, piani e rationale. La restrizione storica del playbook del 16 ottobre è quindi superata per questo workflow e non viene applicata alla generazione. Restano validi i criteri di valutazione e di evidenza. NEB non seleziona i voti, non compila i campi del sito e non invia submission. La verifica e ogni eventuale operazione sul sito restano manuali.
 
-Il costo mostrato somma i costi restituiti dalle richieste di preparazione e analisi riuscite. Richieste annullate o fallite possono comunque avere un costo non incluso nel totale.
+Il costo mostrato somma i costi restituiti dalle letture degli screenshot e dalle richieste di preparazione e analisi riuscite. Richieste annullate o fallite possono comunque avere un costo non incluso nel totale.
 
 ## Salvataggio, esportazione e riservatezza
 
@@ -72,7 +72,7 @@ La valutazione corrente viene salvata automaticamente in `neb-s2s-review.json` n
 
 Usa **Esporta sessione** per scaricare un JSON completo: include anche audio e immagini, non soltanto i riferimenti. Conservalo con attenzione se contiene materiale personale o riservato. **Nuova valutazione** sostituisce la valutazione locale corrente dopo una conferma; esporta prima ciò che vuoi conservare. L'esportazione produce un archivio consultabile, senza un comando di reimportazione nel percorso guidato.
 
-La conservazione locale non avvia richieste AI. **Prepara il piano** invia scenario e immagini a OpenRouter; **Analizza A e B** invia anche le evidenze delle due conversazioni. Durante la live, i normali servizi vocali e conversazionali elaborano il contesto e l'audio previsti dalla [guida NEB Live](neb-live.md).
+Il salvataggio locale non avvia richieste AI. Il caricamento o l'incolla di uno screenshot nella fase Scenario lo invia subito a Gemini tramite OpenRouter per compilare i campi; lo stesso avviene con **Rileggi screenshot**. **Prepara il piano** invia scenario e immagini a OpenRouter; **Analizza A e B** invia anche le evidenze delle due conversazioni. Gli screenshot aggiunti agli appunti non avviano la compilazione dei campi. Durante la live, i normali servizi vocali e conversazionali elaborano il contesto e l'audio previsti dalla [guida NEB Live](neb-live.md).
 
 ## Stato delle verifiche
 

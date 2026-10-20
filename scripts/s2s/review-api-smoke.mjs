@@ -22,6 +22,21 @@ try {
   session.skills = 'Guida pedagogica, analisi letteraria, metodo socratico, formulazione della risposta'
   if (process.env.NEB_REVIEW_SCREENSHOT) session.scenarioImages = [{ name: 'scenario.png', dataUrl: `data:image/png;base64,${(await readFile(process.env.NEB_REVIEW_SCREENSHOT)).toString('base64')}` }]
   const started = Date.now()
+  if (process.env.NEB_REVIEW_EXTRACT_ONLY === '1') {
+    const result = await runS2SReview({ requestId: 'api-extract', operation: 'extract', session }, { apiKey })
+    assert(result.extraction.whatToDo.includes('brano')); assert(result.extraction.skills.toLowerCase().includes('socratic'))
+    assert.equal(result.extraction.minMinutes, 5); assert.equal(result.extraction.maxMinutes, 8); assert.equal(result.extraction.targetTurns, null)
+    console.log(JSON.stringify({ operation: 'extract', durationMs: Date.now() - started, costUsd: result.costUsd, minMinutes: result.extraction.minMinutes, maxMinutes: result.extraction.maxMinutes, scenarioCharacters: result.extraction.scenario.length, whatToDoCharacters: result.extraction.whatToDo.length, skills: result.extraction.skills }))
+    await mkdir('.superpowers/s2s-review-api', { recursive: true })
+    await writeFile('.superpowers/s2s-review-api/extraction.json', JSON.stringify(result, null, 2))
+    if (process.env.NEB_REVIEW_EMPTY_SCREENSHOT) {
+      session.scenarioImages = [{ name: 'empty-neb-form.png', dataUrl: `data:image/png;base64,${(await readFile(process.env.NEB_REVIEW_EMPTY_SCREENSHOT)).toString('base64')}` }]
+      const empty = await runS2SReview({ requestId: 'api-extract-empty', operation: 'extract', session }, { apiKey })
+      assert.equal(empty.extraction.scenario, ''); assert.equal(empty.extraction.whatToDo, ''); assert.equal(empty.extraction.skills, '')
+      assert.equal(empty.extraction.minMinutes, null); assert.equal(empty.extraction.maxMinutes, null); assert.equal(empty.extraction.targetTurns, null)
+      console.log(JSON.stringify({ operation: 'extract-empty-form', costUsd: empty.costUsd, warnings: empty.extraction.warnings }))
+    }
+  } else {
   const plan = await runS2SReview({ requestId: 'api-plan', operation: 'plan', session }, { apiKey })
   assert(plan.plan?.length); assert.equal(plan.minMinutes, 5); assert.equal(plan.maxMinutes, 8)
   console.log(JSON.stringify({ operation: 'plan', model: plan.model, durationMs: Date.now() - started, costUsd: plan.costUsd, minMinutes: plan.minMinutes, maxMinutes: plan.maxMinutes }))
@@ -46,5 +61,6 @@ try {
   console.log(JSON.stringify({ operation: 'analyze', model: review.model, durationMs: Date.now() - reviewStarted, costUsd: review.costUsd, dimensions: review.report.dimensions.length, clusters: review.report.clusters.length }))
   await mkdir('.superpowers/s2s-review-api', { recursive: true })
   await writeFile('.superpowers/s2s-review-api/result.json', JSON.stringify({ plan, review }, null, 2))
+  }
   }
 } finally { await rm(dir, { recursive: true, force: true }) }

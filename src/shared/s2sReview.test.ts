@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newReviewSession, parseReviewRequest, parseReviewSession, targetMinutes, turnRange } from './s2sReview'
+import { applyScenarioExtraction, newReviewSession, parseReviewRequest, parseReviewSession, parseScenarioExtraction, targetMinutes, turnRange, type ScenarioExtraction } from './s2sReview'
 import { parseLiveConfig, DEFAULT_LIVE_CONFIG, parseLiveTurnRequest } from './live'
 
 describe('S2S workflow boundaries', () => {
@@ -34,5 +34,42 @@ describe('S2S workflow boundaries', () => {
     const request = { requestId: 's2s', profile: DEFAULT_LIVE_CONFIG.profiles[0], background: '', persona: '', history: [], opening: true, s2s: { ...s2s, elapsedSeconds: 0, userTurns: 0 } }
     expect(parseLiveTurnRequest(request).s2s?.targetTurns).toBe(10)
     expect(() => parseLiveTurnRequest({ ...request, s2s: { ...request.s2s, elapsedSeconds: -1 } })).toThrow()
+  })
+})
+
+describe('screenshot form filling', () => {
+  const fields: ScenarioExtraction = { scenario: 'Comprensione del testo · Italiano', whatToDo: 'Riassumi il brano e chiedi aiuto.', skills: 'Metodo socratico', minMinutes: 5, maxMinutes: 8, targetTurns: null, warnings: [] }
+  it('fills visible fields and midpoint without inventing a turn requirement or advancing', () => {
+    const session = applyScenarioExtraction(newReviewSession(), fields)
+    expect(session).toMatchObject({ stage: 'scenario', scenario: fields.scenario, whatToDo: fields.whatToDo, skills: fields.skills, minMinutes: 5, maxMinutes: 8, targetTurns: 10, confirmed: false })
+    expect(targetMinutes(session)).toBe(6.5)
+    expect(session.scenarioExtractionWarnings?.join(' ')).toContain('turni utente')
+  })
+  it('preserves explicit manual edits including cleared text and durations', () => {
+    const original = { ...newReviewSession(), whatToDo: '', minMinutes: 6, maxMinutes: 9, durationSource: 'manual' as const, scenarioOverrides: ['whatToDo', 'minMinutes', 'maxMinutes'] as const }
+    const session = applyScenarioExtraction({ ...original, scenarioOverrides: [...original.scenarioOverrides] }, fields)
+    expect(session.whatToDo).toBe(''); expect(session.minMinutes).toBe(6); expect(session.maxMinutes).toBe(9)
+    expect(session.skills).toBe(fields.skills)
+    expect(session.scenarioExtractionWarnings?.join(' ')).toContain('Modifiche manuali mantenute')
+  })
+  it('protects legacy typed values and can refresh prior automatic values', () => {
+    const legacy = newReviewSession(); delete legacy.scenarioOverrides; legacy.whatToDo = 'Istruzione manuale precedente'
+    expect(applyScenarioExtraction(legacy, fields).whatToDo).toBe(legacy.whatToDo)
+    const auto = applyScenarioExtraction(newReviewSession(), fields)
+    expect(applyScenarioExtraction(auto, { ...fields, whatToDo: 'Nuova estrazione' }).whatToDo).toBe('Nuova estrazione')
+  })
+  it('keeps previous values on unreadable input and refuses invalid provider numbers', () => {
+    const empty = { scenario: '', whatToDo: '', skills: '', minMinutes: null, maxMinutes: null, targetTurns: null, warnings: ['Immagine illeggibile'] }
+    const session = applyScenarioExtraction(newReviewSession(), parseScenarioExtraction(empty))
+    expect(session.minMinutes).toBe(5); expect(session.maxMinutes).toBe(15); expect(session.scenario).toBe('')
+    expect(() => parseScenarioExtraction({ ...fields, minMinutes: 15, maxMinutes: 5 })).toThrow()
+    expect(() => parseScenarioExtraction({ ...fields, targetTurns: 2.5 })).toThrow()
+    expect(() => parseScenarioExtraction({ ...fields, minMinutes: '5' })).toThrow()
+    expect(() => parseReviewRequest({ requestId: 'e', operation: 'extract', session: newReviewSession() })).toThrow('screenshot')
+  })
+  it('does not introduce an inverted duration when only one bound is readable', () => {
+    const session = applyScenarioExtraction(newReviewSession(), { ...fields, minMinutes: 20, maxMinutes: null })
+    expect(session.minMinutes).toBe(5); expect(session.maxMinutes).toBe(15)
+    expect(session.scenarioExtractionWarnings?.join(' ')).toContain('Durata incompleta')
   })
 })

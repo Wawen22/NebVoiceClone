@@ -4,6 +4,9 @@ import { parseLiveImageData, type LiveImageData } from './liveMaterials'
 export const S2S_REVIEW_MODEL = 'google/gemini-3.8-flash'
 export type Subject = 'A' | 'B'
 export type ReviewStage = 'scenario' | 'plan' | 'A' | 'B' | 'evidence' | 'result'
+export const SCENARIO_FIELDS = ['scenario', 'whatToDo', 'skills', 'minMinutes', 'maxMinutes', 'targetTurns'] as const
+export type ScenarioField = typeof SCENARIO_FIELDS[number]
+export interface ScenarioExtraction { scenario: string; whatToDo: string; skills: string; minMinutes: number | null; maxMinutes: number | null; targetTurns: number | null; warnings: string[] }
 export interface GuidedContext { plan: string; subject: Subject; targetMinutes: number; targetTurns: number; openingText?: string }
 export interface GuidedTurnContext extends GuidedContext { elapsedSeconds: number; userTurns: number }
 export interface ReviewAudio { id: string; name: string; format: 'wav' | 'mp3' | 'm4a' | 'ogg' | 'flac'; data: string; source: 'live' | 'upload'; turn: number | null; startMs: number | null }
@@ -17,9 +20,10 @@ export interface ReviewSession {
   minMinutes: number; maxMinutes: number; durationSource?: 'scenario' | 'manual'; targetTurns: number; uiOptions: string; scenarioImages: LiveImageData[];
   plan: string; openingText?: string; confirmed: boolean; notes: string; runs: Record<Subject, ReviewRun>; report: ReviewReport | null;
   model: string; costUsd: number | null
+  scenarioOverrides?: ScenarioField[]; scenarioExtractionWarnings?: string[]
 }
-export interface ReviewRequest { requestId: string; operation: 'plan' | 'analyze'; session: ReviewSession }
-export interface ReviewResponse { model: string; costUsd: number | null; plan?: string; openingText?: string; minMinutes?: number; maxMinutes?: number; report?: ReviewReport }
+export interface ReviewRequest { requestId: string; operation: 'extract' | 'plan' | 'analyze'; session: ReviewSession }
+export interface ReviewResponse { model: string; costUsd: number | null; extraction?: ScenarioExtraction; plan?: string; openingText?: string; minMinutes?: number; maxMinutes?: number; report?: ReviewReport }
 export interface S2SReviewApi {
   getS2SReview(): Promise<ReviewSession | null>
   saveS2SReview(session: ReviewSession): Promise<void>
@@ -27,7 +31,7 @@ export interface S2SReviewApi {
   cancelS2SReview(requestId: string): Promise<void>
 }
 export function emptyReviewRun(): ReviewRun { return { history: [], audio: [], notes: '', screenshots: [], durationMs: 0, captureWarning: '', finished: false } }
-export function newReviewSession(): ReviewSession { return { schemaVersion: 1, id: crypto.randomUUID(), updatedAt: new Date().toISOString(), stage: 'scenario', scenario: '', whatToDo: '', skills: '', minMinutes: 5, maxMinutes: 15, durationSource: 'scenario', targetTurns: 10, uiOptions: '', scenarioImages: [], plan: '', openingText: '', confirmed: false, notes: '', runs: { A: emptyReviewRun(), B: emptyReviewRun() }, report: null, model: S2S_REVIEW_MODEL, costUsd: 0 } }
+export function newReviewSession(): ReviewSession { return { schemaVersion: 1, id: crypto.randomUUID(), updatedAt: new Date().toISOString(), stage: 'scenario', scenario: '', whatToDo: '', skills: '', minMinutes: 5, maxMinutes: 15, durationSource: 'scenario', targetTurns: 10, uiOptions: '', scenarioImages: [], scenarioOverrides: [], scenarioExtractionWarnings: [], plan: '', openingText: '', confirmed: false, notes: '', runs: { A: emptyReviewRun(), B: emptyReviewRun() }, report: null, model: S2S_REVIEW_MODEL, costUsd: 0 } }
 export function targetMinutes(session: Pick<ReviewSession, 'minMinutes' | 'maxMinutes'>): number { return (session.minMinutes + session.maxMinutes) / 2 }
 export function turnRange(aTurns: number, fallback: number): [number, number] { return aTurns ? [Math.max(1, aTurns - 3), aTurns + 3] : [Math.max(1, fallback - 2), fallback + 2] }
 function obj(v: unknown): Record<string, unknown> { if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('Dati S2S non validi.'); return v as Record<string, unknown> }
@@ -35,6 +39,42 @@ function txt(v: unknown, max = 20000): string { if (typeof v !== 'string' || v.l
 function num(v: unknown, min: number, max: number): number { if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw new Error('Numero S2S fuori intervallo.'); return v }
 function bool(v: unknown): boolean { if (typeof v !== 'boolean') throw new Error('Stato S2S non valido.'); return v }
 function list<T>(v: unknown, max: number, parse: (v: unknown) => T): T[] { if (!Array.isArray(v) || v.length > max) throw new Error('Troppi elementi S2S.'); return v.map(parse) }
+export function parseScenarioExtraction(value: unknown): ScenarioExtraction {
+  const v = obj(value)
+  const minMinutes = v.minMinutes === null ? null : num(v.minMinutes, 1, 60)
+  const maxMinutes = v.maxMinutes === null ? null : num(v.maxMinutes, 1, 60)
+  const targetTurns = v.targetTurns === null ? null : num(v.targetTurns, 1, 100)
+  if (minMinutes !== null && maxMinutes !== null && minMinutes > maxMinutes || targetTurns !== null && !Number.isInteger(targetTurns)) throw new Error('Durata o turni estratti non validi.')
+  return { scenario: txt(v.scenario).trim(), whatToDo: txt(v.whatToDo).trim(), skills: txt(v.skills, 8000).trim(), minMinutes, maxMinutes, targetTurns, warnings: list(v.warnings, 20, x => txt(x, 3000)) }
+}
+export function scenarioOverrides(session: ReviewSession): ScenarioField[] {
+  // Existing saved sessions predate explicit edit tracking; retain their typed values.
+  return session.scenarioOverrides ?? SCENARIO_FIELDS.filter(key => key === 'minMinutes' || key === 'maxMinutes' ? session.durationSource === 'manual' : key === 'targetTurns' ? session.targetTurns !== 10 : Boolean(session[key].trim()))
+}
+export function applyScenarioExtraction(session: ReviewSession, extraction: ScenarioExtraction): ReviewSession {
+  const overrides = scenarioOverrides(session), next = { ...session }, warnings = [...extraction.warnings]
+  const missing: string[] = [], preserved: string[] = []
+  const labels: Record<ScenarioField, string> = { scenario: 'scenario', whatToDo: 'What to do', skills: 'Skills tested', minMinutes: 'minuti minimi', maxMinutes: 'minuti massimi', targetTurns: 'turni utente' }
+  for (const key of ['scenario', 'whatToDo', 'skills'] as const) {
+    if (overrides.includes(key)) { preserved.push(labels[key]); continue }
+    if (extraction[key]) next[key] = extraction[key]
+    else missing.push(labels[key])
+  }
+  const duration = { minMinutes: session.minMinutes, maxMinutes: session.maxMinutes }
+  for (const key of ['minMinutes', 'maxMinutes'] as const) {
+    if (overrides.includes(key) || session.durationSource === 'manual') preserved.push(labels[key])
+    else if (extraction[key] !== null) duration[key] = extraction[key]
+    else missing.push(labels[key])
+  }
+  if (duration.minMinutes <= duration.maxMinutes) Object.assign(next, duration)
+  else warnings.push('Durata incompleta: inserisci manualmente minimo e massimo. I valori precedenti sono stati mantenuti.')
+  if (overrides.includes('targetTurns')) preserved.push(labels.targetTurns)
+  else if (extraction.targetTurns !== null) next.targetTurns = extraction.targetTurns
+  else missing.push(labels.targetTurns)
+  if (missing.length) warnings.push(`Non leggibili o non indicati: ${missing.join(', ')}. I valori precedenti restano invariati; i turni indicativi non sono un minimo ufficiale.`)
+  if (preserved.length) warnings.push(`Modifiche manuali mantenute: ${preserved.join(', ')}.`)
+  return { ...next, scenarioOverrides: overrides, scenarioExtractionWarnings: warnings, confirmed: false, plan: '', openingText: '', report: null }
+}
 export function parseGuidedContext(value: unknown): GuidedContext {
   const v = obj(value); if (v.subject !== 'A' && v.subject !== 'B') throw new Error('Modello S2S non valido.')
   const targetTurns = num(v.targetTurns, 1, 100); if (!Number.isInteger(targetTurns)) throw new Error('Turni S2S non validi.')
@@ -72,12 +112,14 @@ export function parseReviewSession(value: unknown): ReviewSession {
   const totalAudio = [...parsedRuns.A.audio, ...parsedRuns.B.audio].reduce((n, a) => n + a.data.length, 0)
   if (totalAudio > 120 * 1024 * 1024) throw new Error('Audio complessivo oltre 90 MB. Rimuovi alcuni file prima di continuare.')
   const targetTurns = num(v.targetTurns, 1, 100); if (!Number.isInteger(targetTurns)) throw new Error('Numero turni S2S non valido.')
-  return { schemaVersion: 1, id: txt(v.id, 100), updatedAt: txt(v.updatedAt, 100), stage: v.stage as ReviewStage, scenario: txt(v.scenario), whatToDo: txt(v.whatToDo), skills: txt(v.skills, 8000), minMinutes, maxMinutes, durationSource: v.durationSource === 'manual' ? 'manual' : 'scenario', targetTurns, uiOptions: txt(v.uiOptions, 12000), scenarioImages: list(v.scenarioImages, 4, parseLiveImageData), plan: txt(v.plan, 7000), openingText: v.openingText === undefined ? '' : txt(v.openingText, 4000), confirmed: bool(v.confirmed), notes: txt(v.notes, 40000), runs: parsedRuns, report: v.report === null ? null : parseReviewReport(v.report), model: txt(v.model, 200), costUsd: v.costUsd === null ? null : num(v.costUsd, 0, 10000) }
+  const scenarioOverrides = v.scenarioOverrides === undefined ? undefined : list(v.scenarioOverrides, SCENARIO_FIELDS.length, key => { if (!SCENARIO_FIELDS.includes(key as ScenarioField)) throw new Error('Campo scenario non valido.'); return key as ScenarioField })
+  return { schemaVersion: 1, id: txt(v.id, 100), updatedAt: txt(v.updatedAt, 100), stage: v.stage as ReviewStage, scenario: txt(v.scenario), whatToDo: txt(v.whatToDo), skills: txt(v.skills, 8000), minMinutes, maxMinutes, durationSource: v.durationSource === 'manual' ? 'manual' : 'scenario', targetTurns, uiOptions: txt(v.uiOptions, 12000), scenarioImages: list(v.scenarioImages, 4, parseLiveImageData), plan: txt(v.plan, 7000), openingText: v.openingText === undefined ? '' : txt(v.openingText, 4000), confirmed: bool(v.confirmed), notes: txt(v.notes, 40000), runs: parsedRuns, report: v.report === null ? null : parseReviewReport(v.report), model: txt(v.model, 200), costUsd: v.costUsd === null ? null : num(v.costUsd, 0, 10000), ...(scenarioOverrides === undefined ? {} : { scenarioOverrides }), scenarioExtractionWarnings: list(v.scenarioExtractionWarnings ?? [], 30, x => txt(x, 3000)) }
 }
 export function parseReviewRequest(value: unknown): ReviewRequest {
   const v = obj(value), session = parseReviewSession(v.session)
-  if (v.operation !== 'plan' && v.operation !== 'analyze') throw new Error('Operazione S2S non valida.')
+  if (v.operation !== 'extract' && v.operation !== 'plan' && v.operation !== 'analyze') throw new Error('Operazione S2S non valida.')
   const requestId = txt(v.requestId, 100); if (!requestId) throw new Error('Richiesta S2S senza ID.')
+  if (v.operation === 'extract' && (!session.scenarioImages.length || session.confirmed || session.stage !== 'scenario')) throw new Error('Aggiungi uno screenshot nella fase Scenario prima di compilare i campi.')
   if (v.operation === 'plan' && !session.scenario.trim() && !session.scenarioImages.length) throw new Error('Inserisci lo scenario o uno screenshot.')
   if (v.operation === 'analyze' && (!session.confirmed || !session.plan.trim() || (['A', 'B'] as const).some(model => !session.runs[model].finished || !session.runs[model].history.some(h => h.role === 'neb') || !session.runs[model].history.some(h => h.role === 'interlocutor')))) throw new Error('Conferma il piano e completa entrambe le conversazioni prima dell’analisi.')
   return { requestId, operation: v.operation, session }
