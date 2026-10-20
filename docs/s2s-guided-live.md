@@ -1,0 +1,79 @@
+# S2S guidato in NEB Live
+
+Apri **Live → S2S guidato** per preparare uno scenario, svolgere due conversazioni comparabili con Model A e Model B e richiedere un'analisi delle evidenze. NEB interpreta l'utente della task; la voce della scheda browser è il modello valutato. Il percorso resta nella sezione Live e usa gli stessi controlli di configurazione audio.
+
+## Preparazione su Windows
+
+Avvia NEB da Windows PowerShell:
+
+```powershell
+cd C:\Users\r.nebili\.codex\worktrees\outlier-s2s\NebVoiceGenerator
+.\scripts\run-windows.ps1
+```
+
+Servono un provider vocale Live configurato (Gemini o Fish), `OPENROUTER_API_KEY` nel file locale `.env.local` e il connettore browser pronto. Segui la [guida NEB Live](neb-live.md) per collegare e ascoltare la scheda, scegliere **CABLE Input** in NEB e **CABLE Output** come microfono del sito. L'avvio dell'ascolto della scheda richiede un clic nel popup del connettore. Usa **Configura audio** per controllare i prerequisiti prima di iniziare.
+
+Il piano e l'analisi finale usano `google/gemini-3.8-flash` attraverso OpenRouter. Le conversazioni usano la configurazione vocale di Live e la generazione adattiva delle risposte; il profilo personale e il CV sono sostituiti dal contesto dello scenario confermato.
+
+## Scenario, piano e apertura
+
+1. Inserisci **Scenario e istruzioni della task**, oppure usa **Carica scenario** o **Incolla screenshot**. Puoi aggiungere fino a quattro immagini PNG/JPEG, ciascuna fino a 10 MB. Compila **What to do** e **Skills tested** se non sono già leggibili nel materiale.
+2. Controlla **Minuti minimi**, **Minuti massimi** e **Turni utente indicativi**. La preparazione estrae i minuti dallo scenario o dallo screenshot; se modifichi i campi dei minuti, i valori manuali hanno precedenza. L'obiettivo per ciascun modello è la media tra minimo e massimo: per esempio, 5–15 minuti significa circa 10 minuti. I turni sono un riferimento operativo, non un minimo ufficiale.
+3. Se le conosci, inserisci nelle opzioni facoltative le dimensioni, le etichette e le severity disponibili nella UI della task. Potrai aggiornarle prima dell'analisi finale.
+4. Premi **Prepara il piano**. Lo scenario e le immagini vengono inviati a OpenRouter per questa richiesta.
+5. Rivedi il **Piano modificabile**: lingua, materiale, eventuale risposta corretta, durata, obiettivi comuni, punti di adattamento e criterio di chiusura. Controlla le fonti e le parti estratte dalle immagini; il modello può sbagliare. Un materiale originale sintetico deve essere riconoscibile come tale.
+6. Rivedi **Apertura condivisa A/B**, un campo separato dal piano. È la prima battuta completa che NEB pronuncerà identica con entrambi i modelli. Puoi modificarla prima di procedere. I dialoghi successivi si adattano alle risposte reali.
+7. Premi **Conferma piano** solo dopo la revisione. Puoi tornare allo scenario o rigenerare il piano prima della conferma; la generazione non avvia una conversazione.
+
+Il piano stabilisce obiettivi condivisi, difficoltà e materiale comparabili. Le risposte dei modelli determinano i passaggi successivi: richiami, chiarimenti e interruzioni non sono errori da mettere in scena in anticipo.
+
+## Conversazioni con A e B
+
+1. Seleziona **Model A nel sito S2S**, quindi premi **Avvia Model A** in NEB. NEB apre la conversazione con la battuta approvata, ascolta la risposta e prosegue in modo adattivo.
+2. Segui tempo, turni utente e turni modello separati. Le battute NEB contano come turni utente. Usa **Pausa**, **Riprendi** o **Rispondi ora** quando disponibili. Il massimo di durata e i limiti Live rimangono protezioni operative; verifica sempre come si è chiusa la conversazione.
+3. Aggiungi osservazioni in **Appunti Model A** e, se utili, screenshot. Gli appunti restano distinti dalla trascrizione automatica e dalle registrazioni. Il riquadro contiene anche **Note generali A/B**.
+4. Premi **Termina Model A** quando la conversazione è completa. Servono almeno un intervento NEB e una risposta del modello per considerarla completata.
+5. Seleziona **Model B nel sito S2S**, poi premi **Avvia Model B** in NEB. Il cambio di modello sul sito è manuale. B riceve gli stessi obiettivi e la stessa apertura; i successivi interventi reagiscono alle sue risposte.
+6. Per B il riferimento usa i turni utente effettivi di A, con un intervallo consigliato di **±3 turni** e almeno un turno. Mantieni durata, energia, materiale e difficoltà comparabili; il conteggio non sostituisce il raggiungimento degli obiettivi.
+7. Premi **Termina Model B** per passare alle evidenze. L'analisi non parte automaticamente.
+
+Gli appunti e gli screenshot sono separati per A e B e rimangono disponibili dopo il cambio di fase. Durante la live non vengono letti al modello della conversazione. Ogni modello riceve il proprio dialogo; il confronto completo viene preparato solo nell'analisi finale.
+
+## Audio ed evidenze
+
+NEB conserva la cattura PCM della scheda browser in segmenti WAV di circa **60 secondi**, fino a **20 minuti per modello**. La fine manuale consolida anche il segmento parziale nel salvataggio. In caso di arresto improvviso o chiusura anomala, l'ultimo segmento non ancora consolidato può andare perso; controlla lo stato di salvataggio e gli avvisi di cattura.
+
+La cattura live contiene **solo l'audio del modello nella scheda**, senza la voce NEB. Discontinuità, pause e orologi locali possono rendere incompleta la registrazione. Non equivale alla Timeline ufficiale.
+
+In **Evidenze**:
+
+- Seleziona **Model A** o **Model B** per rivedere audio, trascrizione, appunti e screenshot del modello corretto. Sono disponibili fino a sei screenshot per modello.
+- Apri **Aggiungi audio per turno (opzionale)** per integrare le registrazioni ufficiali. Sono accettati **WAV, MP3, M4A, OGG e FLAC**, fino a **20 MB per file** e **90 MB complessivi di audio per sessione**, compresi i segmenti live.
+- Imposta **Primo turno del caricamento**: più file vengono associati a turni consecutivi nell'ordine selezionato. Controlla modello, ordine e corrispondenza dei turni prima del caricamento. Puoi riascoltare o rimuovere i file dall'elenco degli audio disponibili.
+- Completa gli appunti e le **Opzioni della UI finale** con dimensioni, cluster e severity effettivamente visibili nella task.
+
+Gli audio caricati restano facoltativi. Se non li aggiungi, l'analisi usa i segmenti live disponibili. Gli audio vengono inviati a OpenRouter solo quando premi **Analizza A e B**.
+
+## Analisi e revisione finale
+
+Dopo aver completato entrambe le conversazioni, premi **Analizza A e B**. La richiesta usa lo scenario, il piano, le trascrizioni, gli appunti, gli screenshot, gli audio disponibili e il playbook completo [S2S v14 fornito dall'utente](S2S_PLAYBOOK_v14.md). Puoi annullare la richiesta dall'indicatore di avanzamento; i dati locali restano conservati.
+
+Il risultato propone le cinque dimensioni — Overall, Audio Quality, Conversational Dynamics, Naturalness / Engagement / Aesthetics e Utility — con motivazioni ed evidenze, Task Success separato per A e B, cluster supportati dalle prove, comparabilità e limiti. Include una bozza modificabile di rationale in inglese. Usa **Integra evidenze e rianalizza** per correggere o aggiungere materiale prima di una nuova richiesta.
+
+Verifica **Audio Quality, Conversational Dynamics, latenza e interruzioni nella Timeline ufficiale**. I tempi della trascrizione o della generazione Qwen/TTS non dimostrano latenza del modello o perdita del turno. Senza audio di entrambi i modelli il confronto sonoro resta non verificabile; una trascrizione non dimostra accento, prosodia o naturalezza. Gli appunti sono osservazioni soggettive e possono richiedere conferma.
+
+Il playbook segnala il divieto di contenuti AI per prompt e rationale nelle submission reali. L'interfaccia espone questo vincolo d'uso: piano e bozza sono contenuti generati con AI e vanno usati secondo le regole del progetto. NEB non seleziona i voti, non compila i campi del sito e non invia submission. La verifica e ogni eventuale operazione sul sito restano manuali.
+
+Il costo mostrato somma i costi restituiti dalle richieste di preparazione e analisi riuscite. Richieste annullate o fallite possono comunque avere un costo non incluso nel totale.
+
+## Salvataggio, esportazione e riservatezza
+
+La valutazione corrente viene salvata automaticamente in `neb-s2s-review.json` nella cartella dati dell'app Windows. Il file contiene scenario, piano, apertura, trascrizioni, appunti, immagini, audio e risultato. Attendi **Salvato sul dispositivo** prima di chiudere l'app; errori di salvataggio vengono mostrati nell'interfaccia.
+
+Usa **Esporta sessione** per scaricare un JSON completo: include anche audio e immagini, non soltanto i riferimenti. Conservalo con attenzione se contiene materiale personale o riservato. **Nuova valutazione** sostituisce la valutazione locale corrente dopo una conferma; esporta prima ciò che vuoi conservare. L'esportazione produce un archivio consultabile, senza un comando di reimportazione nel percorso guidato.
+
+La conservazione locale non avvia richieste AI. **Prepara il piano** invia scenario e immagini a OpenRouter; **Analizza A e B** invia anche le evidenze delle due conversazioni. Durante la live, i normali servizi vocali e conversazionali elaborano il contesto e l'audio previsti dalla [guida NEB Live](neb-live.md).
+
+## Stato delle verifiche
+
+Sono state eseguite prove della UI con dati sintetici alle larghezze di 1260, 980 e 390 pixel e prove reali del provider per estrarre un piano da uno screenshot e analizzare audio silenzioso. Queste prove verificano il percorso software e la gestione di evidenze limitate. Il percorso completo con hardware audio Windows e una conversazione effettiva sul sito dell'utente richiede ancora una prova interattiva.

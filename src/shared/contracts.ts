@@ -1,6 +1,7 @@
 import type { OutlierApi } from './outlier'
 import type { S2SApi } from './s2s'
 import type { LiveApi } from './live'
+import type { S2SReviewApi } from './s2sReview'
 import type { AvatarApi } from './avatar'
 import type { AvatarOutputApi } from './avatarOutput'
 import type { SpeechStyle } from './speechStyles'
@@ -149,7 +150,7 @@ export interface VoiceProfileExportResult {
   fileName: string
 }
 
-export interface DesktopApi extends OutlierApi, S2SApi, LiveApi, AvatarApi, AvatarOutputApi {
+export interface DesktopApi extends OutlierApi, S2SApi, LiveApi, S2SReviewApi, AvatarApi, AvatarOutputApi {
   getAppInfo(): Promise<AppInfo>
   getSettings(): Promise<AppSettings>
   updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>

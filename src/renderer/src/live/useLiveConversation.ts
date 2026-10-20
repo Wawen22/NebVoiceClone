@@ -217,7 +217,7 @@ export function useLiveConversation(args: Arguments) {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   return { snapshot, audioStatus, receiving, error, starting, unavailableReason: args.unavailableReason, locked: controller.locked || starting, active: controller.active,
-    sessionLimits: controller.limits, canRespond: controller.canRespond, isLocked: () => controller.locked || startup.current.pending, start, pause: () => { controller.pause(); latest.current.avatar?.disconnect() }, resume, respondNow, stop, newConversation, applyLimits, exportLog,
+    sessionLimits: controller.limits, getSnapshot: () => controller.snapshot, canRespond: controller.canRespond, isLocked: () => controller.locked || startup.current.pending, start, pause: () => { controller.pause(); latest.current.avatar?.disconnect() }, resume, respondNow, stop, newConversation, applyLimits, exportLog,
     captureSource: (id: string) => addImage(() => window.neb.captureLiveSource(id)), pasteImage: () => addImage(() => window.neb.readLiveClipboardImage()), importImage, addSnippet, removeMaterial: (id: string) => controller.removeMaterial(id) }
 }
 export type LiveConversation = ReturnType<typeof useLiveConversation>

@@ -1,4 +1,5 @@
 import { parseLiveMaterials, type LiveMaterial, type LiveCaptureSource, type LiveImageData } from './liveMaterials'
+import { parseGuidedContext, parseGuidedTurn, type GuidedContext, type GuidedTurnContext } from './s2sReview'
 
 export const MAX_LIVE_AUDIO_BYTES = 16000 * 2 * 180
 /** Longer questions need more transcription time; both processes share the deadline. */
@@ -15,7 +16,7 @@ export interface LiveProfile {
 }
 export interface LiveLimits { durationMinutes: number; maxTurns: number; maxCostUsd: number }
 export const DEFAULT_LIVE_LIMITS: LiveLimits = { durationMinutes: 20, maxTurns: 40, maxCostUsd: 1 }
-export interface LiveConfig { schemaVersion: 1; background: string; persona: string; profiles: LiveProfile[]; selectedProfileId: string; limits?: LiveLimits }
+export interface LiveConfig { schemaVersion: 1; background: string; persona: string; profiles: LiveProfile[]; selectedProfileId: string; limits?: LiveLimits; s2s?: GuidedContext }
 export interface LiveHistoryItem { role: 'neb' | 'interlocutor'; text: string; partial?: boolean }
 export interface LiveTurnRequest {
   requestId: string
@@ -29,6 +30,7 @@ export interface LiveTurnRequest {
   endOfTurn?: boolean
   materials?: LiveMaterial[]
   visualOnly?: boolean
+  s2s?: GuidedTurnContext
 }
 export interface LiveQwenStep { kind: 'decision' | 'transcription' | 'repair'; durationMs: number; costLookupMs: number; completionTokens?: number }
 export interface LiveDecision { action: 'speak' | 'wait' | 'pause' | 'complete'; transcript: string; text: string; reason: string; costUsd: number | null; qwenMs: number; knownCostUsd?: number; repairAttempted?: boolean; retryable?: boolean; validationIssue?: string; qwenSteps?: LiveQwenStep[] }
@@ -95,7 +97,7 @@ export function parseLiveConfig(value: unknown): LiveConfig {
   const profiles = v.profiles.map(parseLiveProfile)
   const selectedProfileId = text(v.selectedProfileId, 100, true)
   if (new Set(profiles.map((p) => p.id)).size !== profiles.length || !profiles.some((p) => p.id === selectedProfileId)) throw new Error('Profilo NEB Live duplicato o selezione mancante.')
-  return { schemaVersion: 1, background: text(v.background, 40000), persona: text(v.persona, 20000), profiles, selectedProfileId, limits: parseLiveLimits(v.limits === undefined ? DEFAULT_LIVE_LIMITS : v.limits) }
+  return { schemaVersion: 1, background: text(v.background, 40000), persona: text(v.persona, 20000), profiles, selectedProfileId, limits: parseLiveLimits(v.limits === undefined ? DEFAULT_LIVE_LIMITS : v.limits), ...(v.s2s === undefined ? {} : { s2s: parseGuidedContext(v.s2s) }) }
 }
 export function parseLiveTurnRequest(value: unknown): LiveTurnRequest {
   const v = object(value)
@@ -112,7 +114,7 @@ export function parseLiveTurnRequest(value: unknown): LiveTurnRequest {
     if (typeof h.role !== 'string' || !['neb', 'interlocutor'].includes(h.role) || h.partial !== undefined && typeof h.partial !== 'boolean') throw new Error('Turno NEB Live non valido.')
     return { role: h.role as LiveHistoryItem['role'], text: text(h.text, 16000, true), ...(h.partial !== undefined ? { partial: h.partial as boolean } : {}) }
   })
-  return { requestId: text(v.requestId, 100, true), profile: parseLiveProfile(v.profile), background: text(v.background, 40000), persona: text(v.persona, 20000), history,
+  return { requestId: text(v.requestId, 100, true), profile: parseLiveProfile(v.profile), background: text(v.background, 40000), persona: text(v.persona, 20000), history, ...(v.s2s === undefined ? {} : { s2s: parseGuidedTurn(v.s2s) }),
     ...(audio ? { audioPcm: new Uint8Array(v.audioPcm as Uint8Array) } : {}), ...(transcript ? { transcript: v.transcript as string } : {}), ...(v.opening === true ? { opening: true } : {}), ...(v.endOfTurn !== undefined ? { endOfTurn: v.endOfTurn as boolean } : {}), ...(materials.length ? { materials } : {}), ...(v.visualOnly === true ? { visualOnly: true } : {}) }
 }
 

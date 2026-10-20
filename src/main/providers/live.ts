@@ -3,6 +3,11 @@ import { S2S_QWEN_MODEL } from './qwen'
 import { liveLanguageInstruction, liveSpeechLanguageIssue } from '../../shared/liveLanguage'
 import { liveIdentityInstructions, liveIdentityIssue } from './liveIdentity'
 
+export const guidedLiveInstructions = `MODALITÀ S2S GUIDATA: interpreta l'utente dello scenario in s2s.plan, mai il tutor/modello valutato. Il piano confermato autorizza materiale e situazione fittizia dello scenario, non fatti autobiografici reali. Non introdurre CV o lavoro se non pertinenti.
+Usa il piano come obiettivi da coprire, non un elenco da recitare. In apertura pronuncia la richiesta iniziale completa e il materiale necessario; NEB inizia. Poi reagisci a ciò che il modello ha realmente detto: sviluppa, chiedi, prova a rispondere, correggi soltanto errori effettivi. Non dare la risposta corretta se lo scenario richiede di scoprirla. Non allungare con domande ripetitive.
+Stessi obiettivi, fatti, materiale, difficoltà e profondità per A/B; formulazioni spontanee senza imporre identico dialogo. Rispetta identica apertura se richiesta dalla UI nel piano. Non menzionare A/B, valutazione, piano, rubriche, turni o cronometro nel parlato.
+Considera elapsedSeconds, targetMinutes, userTurns e targetTurns: affronta presto gli obiettivi centrali, poi chiudi naturalmente vicino al target senza tagliare richieste essenziali. Non usare complete prima di aver concluso gli obiettivi; una chiusura cortese del modello non impone di terminare uno scenario incompleto. Non inventare nuovi vincoli o prove per differenziare artificialmente i test.`
+
 class LiveProviderError extends Error {
   constructor(message: string, readonly retryable: boolean) { super(message) }
 }
@@ -72,6 +77,7 @@ function decisionObject(content: unknown): Record<string, unknown> {
 export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey?: string; signal?: AbortSignal } = {}): Promise<LiveDecision> {
   const request = parseLiveTurnRequest(value)
   options.signal?.throwIfAborted()
+  if (request.opening && request.s2s?.openingText?.trim()) return { action: 'speak', transcript: '', text: request.s2s.openingText.trim(), reason: 'Apertura condivisa confermata dall’utente nel piano S2S.', costUsd: 0, qwenMs: 0 }
   const apiKey = (options.apiKey ?? process.env.OPENROUTER_API_KEY)?.trim()
   if (!apiKey) throw new Error('Configura OPENROUTER_API_KEY in .env.local e riavvia NEB.')
   const started = performance.now()
@@ -161,6 +167,7 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
       const suppliedTranscript = request.transcript ?? (transcript || undefined)
       const omitTranscript = suppliedTranscript !== undefined || request.visualOnly === true || request.opening === true
       const context = { opening: request.opening === true, endOfTurn: request.endOfTurn === true, visualOnly: request.visualOnly === true, history: request.history,
+        ...(request.s2s ? { s2s: request.s2s } : {}),
         ...(suppliedTranscript !== undefined ? { transcript: suppliedTranscript } : {}), ...(repairIssue ? { validationIssue: repairIssue } : {}),
         materials: request.materials?.map((item) => item.kind === 'text' ? { kind: item.kind, name: item.name, text: item.text } : { kind: item.kind, name: item.name, capturedAt: item.addedAt }) ?? [],
         responseRules: 'Scrivi la mia risposta umana in prima persona, pronta da pronunciare. Vai direttamente alla domanda: niente rettifiche del nome, riferimenti a essere AI o simulazioni. La cronologia può contenere risposte sbagliate: non imitarle. Per episodi personali usa SOLO fatti espliciti nel background: niente incidenti, progetti, risultati, stack o soluzioni inventati. Se manca un episodio, descrivi soltanto come affronterei il problema, al condizionale, senza fingere di averlo già risolto.' }
@@ -168,7 +175,7 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
       for (const item of request.materials ?? []) if (item.kind === 'image') userContent.push({ type: 'image_url', image_url: { url: item.dataUrl } })
       if (wav && suppliedTranscript === undefined) userContent.push({ type: 'input_audio', input_audio: { data: wav, format: 'wav' } })
       const raw = await completion({ model: S2S_QWEN_MODEL, temperature: 0.2, max_tokens: (request.audioPcm?.length ?? 0) > 30 * 32000 ? 6000 : 2500, reasoning: { enabled: false }, provider: { require_parameters: true }, response_format: responseFormat(!omitTranscript, request.profile.language), messages: [
-          { role: 'system', content: instructions + (omitTranscript ? '\nPer questa richiesta il formato contiene solo action e text: NON generare transcript. La trascrizione fornita è già riconosciuta e viene conservata dal sistema senza riscritture; rispondi a quelle parole e agli allegati. Per opening/visualOnly non ci sono nuove parole dell’interlocutore.' : '') + (attempt > 0 ? '\nCorreggi la decisione precedente: con action=speak serve text non vuoto. Usa la trascrizione riconosciuta senza inventare parole mancanti. Correzione richiesta: ' + repairIssue : '') + '\nConfigurazione autorizzata dall’utente:\n' + JSON.stringify({ background: request.background, persona: request.persona, profile: request.profile }) + '\nVincolo finale di ruolo: text è la battuta dell’utente umano descritto nel background, mai la risposta del software NEB. Non correggere spontaneamente il nome e non inventare esperienze.' + '\n' + liveLanguageInstruction(request.profile.language) },
+          { role: 'system', content: instructions + (request.s2s ? "\n" + guidedLiveInstructions : "") + (omitTranscript ? '\nPer questa richiesta il formato contiene solo action e text: NON generare transcript. La trascrizione fornita è già riconosciuta e viene conservata dal sistema senza riscritture; rispondi a quelle parole e agli allegati. Per opening/visualOnly non ci sono nuove parole dell’interlocutore.' : '') + (attempt > 0 ? '\nCorreggi la decisione precedente: con action=speak serve text non vuoto. Usa la trascrizione riconosciuta senza inventare parole mancanti. Correzione richiesta: ' + repairIssue : '') + '\nConfigurazione autorizzata dall’utente:\n' + JSON.stringify({ background: request.background, persona: request.persona, profile: request.profile }) + '\nVincolo finale di ruolo: text è la battuta dell’utente umano descritto nel background, mai la risposta del software NEB. Non correggere spontaneamente il nome e non inventare esperienze.' + '\n' + liveLanguageInstruction(request.profile.language) },
           { role: 'user', content: userContent.length > 1 ? userContent : JSON.stringify(context) }
         ] }, attempt > 0 ? 'repair' : 'decision')
       // For text input the supplied transcript, not a model rewrite, is authoritative.

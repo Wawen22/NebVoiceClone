@@ -1,0 +1,59 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { guardReviewEvidence, runS2SReview } from './s2sReview'
+import { newReviewSession, type ReviewReport } from '../../shared/s2sReview'
+import { generateLiveTurn } from './live'
+import { DEFAULT_LIVE_CONFIG } from '../../shared/live'
+
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
+function report(): ReviewReport { return { summary: 'Sintesi', dimensions: ['Overall', 'Audio Quality', 'Conversational Dynamics', 'Naturalness / Engagement / Aesthetics', 'Utility'].map(name => ({ name, choice: 'Both good', reason: 'Prova', evidence: ['A turn 1'] })), taskSuccess: { A: 'Pass', B: 'Pass', reasonA: 'Risponde', reasonB: 'Risponde' }, clusters: [{ model: 'A', label: 'Wrong Accent / Variant', severity: 'Moderate', evidence: ['A turn 1'], reason: 'Accent', needsVerification: false }, { model: 'B', label: 'Interrupted User', severity: 'Major', evidence: ['B turn 2'], reason: 'Overlap', needsVerification: false }], rationale: 'Draft in English', limitations: [], comparability: 'Stessi obiettivi' } }
+it('blocks unsupported acoustic comparisons and requires Timeline confirmation', () => {
+  const noAudio = guardReviewEvidence(report(), false, false)
+  expect(noAudio.dimensions.find(d => d.name === 'Audio Quality')?.choice).toBe('Non verificabile')
+  expect(noAudio.clusters).toEqual([])
+  const withAudio = guardReviewEvidence(report(), true, true)
+  expect(withAudio.dimensions.find(d => d.name === 'Audio Quality')?.choice).toMatch(/^Preliminare/)
+  expect(withAudio.clusters[1].needsVerification).toBe(true)
+})
+it('pronounces the approved shared opening exactly for A/B without another model rewrite', async () => {
+  const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
+  const text = 'Ciao, vorrei ragionare su questa domanda senza leggere tutto il brano.'
+  for (const subject of ['A', 'B'] as const) {
+    const result = await generateLiveTurn({ requestId: `open-${subject}`, opening: true, profile: DEFAULT_LIVE_CONFIG.profiles[0], background: '', persona: '', history: [], s2s: { plan: 'Piano approvato', subject, openingText: text, targetMinutes: 6.5, targetTurns: 10, elapsedSeconds: 0, userTurns: 0 } })
+    expect(result).toMatchObject({ action: 'speak', text, costUsd: 0, qwenMs: 0 })
+  }
+  expect(fetch).not.toHaveBeenCalled()
+})
+it('uses multimodal Gemini with the complete rubric and extracts screenshot durations', async () => {
+  const calls: Record<string, unknown>[] = []
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    calls.push(JSON.parse(String(init.body)))
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ plan: 'Piano naturale', openingText: 'Ciao, mi aiuti a capire questo brano?', minMinutes: 5, maxMinutes: 8 }) } }], usage: { cost: 0.03 } }))
+  })
+  const session = newReviewSession(); session.scenario = 'Comprensione del testo'
+  const result = await runS2SReview({ requestId: 'plan', operation: 'plan', session }, { apiKey: 'fixture' })
+  expect(result).toMatchObject({ plan: 'Piano naturale', openingText: 'Ciao, mi aiuti a capire questo brano?', minMinutes: 5, maxMinutes: 8, costUsd: 0.03, model: 'google/gemini-3.8-flash' })
+  expect(JSON.stringify(calls[0])).toContain('PLAYBOOK DEFINITIVO UNICO')
+  expect(JSON.stringify(calls[0])).not.toContain('fixture')
+})
+it('does not apply truncated or incomplete analysis and supports cancellation', async () => {
+  const session = newReviewSession(); session.scenario = 'Scenario'
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '{}' } }] })))
+  await expect(runS2SReview({ requestId: 'a', operation: 'plan', session }, { apiKey: 'fixture' })).rejects.toThrow('troncata')
+  const controller = new AbortController(); controller.abort()
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { init.signal?.throwIfAborted(); return new Response('{}') })
+  await expect(runS2SReview({ requestId: 'b', operation: 'plan', session }, { apiKey: 'fixture', signal: controller.signal })).rejects.toThrow()
+})
+it('sends A/B notes, recordings and turn labels only for the requested analysis', async () => {
+  const session = newReviewSession(); session.confirmed = true; session.plan = 'Piano confermato'
+  for (const subject of ['A', 'B'] as const) {
+    session.runs[subject].finished = true
+    session.runs[subject].history = [{ id: `${subject}-1`, atMs: 0, role: 'neb', text: 'Ciao' }, { id: `${subject}-2`, atMs: 1000, role: 'interlocutor', text: 'Buongiorno' }]
+    session.runs[subject].notes = `Note ${subject}`
+    session.runs[subject].audio = [{ id: subject, name: subject, format: 'wav', data: 'AAAA', turn: 1, startMs: null, source: 'upload' }]
+  }
+  let body = ''
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { body = String(init.body); return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(report()) } }] })) })
+  const result = await runS2SReview({ requestId: 'analyze', operation: 'analyze', session }, { apiKey: 'fixture' })
+  expect(body).toContain('Note A'); expect(body).toContain('Note B'); expect(body).toContain('input_audio')
+  expect(result.costUsd).toBeNull(); expect(result.report?.dimensions).toHaveLength(5)
+})

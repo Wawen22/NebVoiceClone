@@ -9,6 +9,7 @@ import { LiveTranscript, liveTimestamp } from './LiveTranscript'
 import { LiveTimingPanel } from './LiveTimingPanel'
 import { LiveMaterials } from './LiveMaterials'
 import { DEFAULT_LIVE_OPTIONS } from './controller'
+import { S2SWorkspace } from './S2SWorkspace'
 import './live.css'
 
 interface LivePageProps {
@@ -47,6 +48,7 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
   const [actionError, setActionError] = useState('')
   const [saveMessage, setSaveMessage] = useState('')
   const [opening, setOpening] = useState(false)
+  const [guided, setGuided] = useState(false)
   const [configOpen, setConfigOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<'profile' | 'audio' | 'details'>('profile')
   const [silenceMs, setSilenceMs] = useState(DEFAULT_LIVE_OPTIONS.silenceMs)
@@ -198,24 +200,26 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
   function showAudio(): void { setConfigOpen(true); setSettingsTab('audio') }
   function closeConfig(): void { setConfigOpen(false); configToggle.current?.focus() }
 
-  return <section className="neb-live" data-no-speech-shortcuts onPaste={(event) => {
+  return <section className={`neb-live ${guided ? 'neb-live-guided' : ''}`} data-no-speech-shortcuts onPaste={(event) => {
     const file = [...event.clipboardData.files].find((item) => ['image/png', 'image/jpeg'].includes(item.type))
-    if (!file) return
+    if (!file || guided) return
     event.preventDefault(); setActionError('')
     void live.importImage(file).catch((reason: unknown) => { if (mounted.current) setActionError(errorMessage(reason)) })
   }}>
     <header className="neb-live-heading">
-      <div className="neb-live-title"><span className="eyebrow">NEB LIVE</span><h2>Conversazione</h2></div>
+      <div className="neb-live-title"><h2>{guided ? 'S2S guidato' : 'Conversazione'}</h2></div>
+      <div className="s2s-mode-switch" role="group" aria-label="Modalità conversazione"><button aria-pressed={!guided} disabled={live.locked} onClick={() => setGuided(false)}>Libera</button><button aria-pressed={guided} disabled={live.locked} onClick={() => setGuided(true)}>S2S guidato</button></div>
       <div className="neb-live-heading-actions">
-        {onOpenDiagnostics && <button type="button" className="secondary-button" onClick={onOpenDiagnostics}>Verifica sessione</button>}
+        {onOpenDiagnostics && <button type="button" className="secondary-button neb-live-diagnostics" onClick={onOpenDiagnostics}>Verifica sessione</button>}
         <span className={`neb-live-state neb-live-state-${live.snapshot.phase}`}><span className="status-dot" />{phaseLabels[live.snapshot.phase]}</span>
-        <button type="button" className="secondary-button neb-live-new" onClick={newConversation} title="Ferma il turno e pulisci la sessione; profilo, voce e collegamento restano disponibili"><Plus size={16} />Nuova conversazione</button>
+        {!guided && <button type="button" className="secondary-button neb-live-new" onClick={newConversation} title="Ferma il turno e pulisci la sessione; profilo, voce e collegamento restano disponibili"><Plus size={16} />Nuova conversazione</button>}
         <button ref={configToggle} type="button" className={`secondary-button neb-live-config-toggle ${configOpen ? 'active' : ''}`} aria-expanded={configOpen} aria-controls="neb-live-configuration" onClick={() => setConfigOpen((value) => !value)}><Settings2 size={16} />Configura{dirty && <span className="neb-live-unsaved-dot" title="Modifiche da salvare" />}</button>
       </div>
     </header>
 
-    <div className={`neb-live-workspace ${configOpen ? 'with-config' : ''}`}>
-      <section className="neb-live-session" aria-label="Conversazione live">
+    <div className={`neb-live-workspace ${configOpen ? 'with-config' : ''} ${guided ? 's2s-guided-layout' : ''}`}>
+      <S2SWorkspace live={live} config={config} canStart={canStart} prerequisites={prerequisites} visible={guided} onConfigure={showAudio} />
+      <section className="neb-live-session" aria-label="Conversazione live" hidden={guided}>
         <div className="neb-live-toolbar">
           <label className="neb-live-profile-select" htmlFor="neb-live-profile"><span>Profilo</span><select id="neb-live-profile" value={profile?.id ?? ''} disabled={locked || loading || !config} onChange={(event) => { if (config) edit({ ...config, selectedProfileId: event.target.value }) }}>
             {config?.profiles.map((item) => <option key={item.id} value={item.id}>{item.name || 'Profilo senza nome'}</option>)}

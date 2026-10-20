@@ -4,6 +4,8 @@ Local, manually controlled desktop console for synthetic speech. Gemini 3.8 Flas
 
 **NEB Live** adds free browser conversations alongside Outlier: it listens to the connected tab, generates responses with Qwen using editable personal background and conversation profiles, and streams the selected Gemini voice. No prepared lines are required. See the [NEB Live Windows guide](docs/neb-live.md) for browser setup, controls and limitations.
 
+In **Live → S2S guidato** puoi preparare e confermare un piano comune, svolgere A/B e analizzare manualmente audio ed evidenze. Vedi la [guida S2S guidato](docs/s2s-guided-live.md).
+
 In NEB Live, expand **Tempi della conversazione** for per-turn response latency, median, slowest response and the measured stages through local playback. Missing details stay unknown; stream metrics are not added to the total. See [timing definitions and limits](docs/live-latency.md).
 
 Compare exported sessions locally with `npm run live:timings -- session-a.json session-b.json` (Node 22.18+ or 24+). The report separates provider/model groups and includes median, P95 and stage timings without transcripts or provider requests.
@@ -99,6 +101,8 @@ The optional Windows/Edge connector transfers the exact draft into a manually as
 ## Security and privacy
 
 Settings live in Electron's user data directory and contain no secrets. The optional second API key is entered in the settings form and stored separately with Electron's secure storage; the app disables saving it when secure encryption is unavailable. Scripts are kept only in memory; pressing Pronuncia sends the current script to Google Gemini. Generated and imported audio is played locally and is not retained by the app. The renderer has no Node.js access. Voice clips are uploaded to Google only when the user explicitly creates a voice; this app saves only the returned voice ID and metadata.
+
+Il percorso **S2S guidato** conserva invece scenario, piano, trascrizioni, appunti, immagini e audio nel file locale `neb-s2s-review.json`; la preparazione e l'analisi inviano i rispettivi materiali a OpenRouter solo su richiesta esplicita. Vedi i dettagli nella [guida S2S guidato](docs/s2s-guided-live.md).
 
 ## Known limitations
 

@@ -5,10 +5,12 @@ import { createServer } from 'node:http'
 import { readFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import assert from 'node:assert/strict'
+import { installReviewFixture, runReviewSmoke } from './review-smoke.mjs'
 
 const require = createRequire(path.resolve('.superpowers/outlier-smoke/package.json'))
 const { chromium } = require('playwright')
 const root = path.resolve('out/renderer')
+const reviewMode = process.env.NEB_REVIEW_SMOKE === '1'
 const fishMode = process.env.NEB_FISH_SMOKE === '1'
 const timingOnly = process.env.NEB_TIMING_SMOKE === '1'
 const server = createServer(async (req, res) => {
@@ -144,7 +146,8 @@ export class SimliClient {
       if (fixture.holdPcm) return
       const pcm = new Uint8Array(3200)
       if (voiceFrames > 0) { voiceFrames--; const view = new DataView(pcm.buffer); for (let i = 0; i < 1600; i++) view.setInt16(i * 2, 2000, true) }
-      for (const listener of listeners) listener({ type: 'pcm', captureId: capture.captureId, sequence: sequence++, pcm })
+      const event = { type: 'pcm', captureId: capture.captureId, sequence: sequence++, pcm }
+      for (const listener of listeners) listener(event)
     }, 100)
     const api = window.neb
     const getConfig = api.getLiveConfig
@@ -171,6 +174,7 @@ export class SimliClient {
     api.readLiveClipboardImage = async () => { if (fixture.holdClipboard) await new Promise((resolve) => { fixture.clipboardRelease = resolve }); return { ...materialImage, name: 'Screenshot dagli appunti' } }
     api.importLiveImage = async (_data, name) => ({ ...materialImage, name })
   }, fishMode)
+  if (reviewMode) await installReviewFixture(page)
   await page.goto(`http://127.0.0.1:${server.address().port}`)
   if (fishMode) {
     await page.getByRole('button',{name:'Impostazioni',exact:true}).click()
@@ -202,7 +206,10 @@ export class SimliClient {
   const start = page.getByRole('button', { name: 'Avvia conversazione', exact: true })
   await start.waitFor()
   await page.waitForFunction(() => { const button = document.querySelector('.neb-live-start'); return button && !button.disabled })
-  if (timingOnly) {
+  if (reviewMode) {
+    await runReviewSmoke(page)
+    assert.deepEqual(errors, [])
+  } else if (timingOnly) {
     const panel = page.locator('.neb-live-timings')
     await panel.locator('summary').first().click()
     await panel.getByText('Nessun turno misurato', { exact: true }).waitFor()

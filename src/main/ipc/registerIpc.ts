@@ -17,6 +17,9 @@ import { adaptS2STurn, S2S_QWEN_MODEL } from '../providers/qwen'
 import { parseS2SAdaptRequest, parseS2SSimulationRequest } from '../../shared/s2s'
 import { generateSimulatedReply } from '../providers/s2sSimulation'
 import { LiveConfigStore } from '../live/configStore'
+import { ReviewStore } from '../live/reviewStore'
+import { runS2SReview } from '../providers/s2sReview'
+import { parseReviewRequest } from '../../shared/s2sReview'
 import { generateLiveTurn } from '../providers/live'
 import { parseLiveTurnRequest } from '../../shared/live'
 import { captureLiveSource, getLiveCaptureSources, importLiveImage, readLiveClipboardImage } from '../live/materialCapture'
@@ -39,6 +42,25 @@ export function registerIpc(
   let activeSimulation: { id: string; controller: AbortController } | null = null
   let activeLiveTurn: { id: string; controller: AbortController } | null = null
   const liveStore = new LiveConfigStore(join(app.getPath('userData'), 'neb-live-config.json'))
+  const reviewStore = new ReviewStore(join(app.getPath('userData'), 'neb-s2s-review.json'))
+  let activeReview: { id: string; controller: AbortController } | null = null
+  ipcMain.handle('s2sReview:get', (event) => { assertTrusted(event.sender, event.senderFrame); return reviewStore.read() })
+  ipcMain.handle('s2sReview:save', (event, value: unknown) => { assertTrusted(event.sender, event.senderFrame); return reviewStore.save(value) })
+  ipcMain.handle('s2sReview:run', async (event, value: unknown) => {
+    assertTrusted(event.sender, event.senderFrame)
+    if (activeReview) throw new Error('Un’analisi S2S è già in corso. Attendi o annullala.')
+    if (speechSessionLocked || activeLiveTurn) throw new Error('Termina le conversazioni live prima di avviare l’analisi.')
+    const request = parseReviewRequest(value)
+    const operation = { id: request.requestId, controller: new AbortController() }
+    activeReview = operation
+    try { return await runS2SReview(request, { signal: operation.controller.signal }) }
+    finally { if (activeReview === operation) activeReview = null }
+  })
+  ipcMain.handle('s2sReview:cancel', (event, id: unknown) => {
+    assertTrusted(event.sender, event.senderFrame)
+    if (typeof id !== 'string' || !id || id.length > 100) throw new Error('ID analisi non valido.')
+    if (activeReview?.id === id) activeReview.controller.abort()
+  })
   function assertTrusted(sender: WebContents, frame: Electron.WebFrameMain | null): void {
     if (sender !== getWebContents() || frame !== sender.mainFrame) throw new Error('Untrusted window.')
   }

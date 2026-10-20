@@ -3,6 +3,10 @@ import type { DesktopApi } from '../shared/contracts'
 
 let nextStreamId = 0
 const api: DesktopApi = {
+  getS2SReview: () => ipcRenderer.invoke('s2sReview:get'),
+  saveS2SReview: (session) => ipcRenderer.invoke('s2sReview:save', session),
+  runS2SReview: (request) => ipcRenderer.invoke('s2sReview:run', request),
+  cancelS2SReview: (id) => ipcRenderer.invoke('s2sReview:cancel', id),
   getAvatarOutputStatus: () => ipcRenderer.invoke('avatarOutput:status'),
   setAvatarOutputEnabled: (enabled) => ipcRenderer.invoke('avatarOutput:enabled', enabled),
   getAvatarOutputUrl: () => ipcRenderer.invoke('avatarOutput:url'),
