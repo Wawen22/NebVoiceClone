@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Icon } from './Icons'
 import { VoiceReplicationWizard } from './VoiceReplicationWizard'
-import type { AppInfo, AppSettings, GeminiKeySource, GeminiKeyStatus, ProviderStatus, SaveGeminiKeyRequest } from '../../shared/contracts'
+import type { AppSettings, GeminiKeySource, GeminiKeyStatus, ProviderStatus, SaveGeminiKeyRequest } from '../../shared/contracts'
 import { geminiKeyLabel } from '../../shared/geminiKeyLabels'
 import { FishVoicePanel } from './FishVoicePanel'
 
@@ -11,7 +11,6 @@ interface SettingsProps {
   onFishBusy: (busy: boolean) => void
   gemini: ProviderStatus
   geminiMessage: string
-  info: AppInfo | null
   settings: AppSettings
   keyStatus: GeminiKeyStatus | null
   keyBusy: boolean
@@ -29,59 +28,110 @@ interface SettingsProps {
   onVoiceCreated: (settings: AppSettings) => void
 }
 
-export function SettingsPage({ fish, onUpdate, onFishBusy, gemini, geminiMessage, info, settings, keyStatus, keyBusy, keyMessage, keyError, voiceProfileBusy, voiceProfileMessage, voiceProfileError, onCheckGemini, onSaveGeminiKey, onSelectGeminiKey, onRemoveGeminiKey, onExportVoiceProfile, onImportVoiceProfile, onVoiceCreated }: SettingsProps): React.JSX.Element {
+const KEY_SOURCES: GeminiKeySource[] = ['environment', 'project', 'saved']
+
+function Step({ number, title, summary, children }: { number: number; title: string; summary?: React.ReactNode; children: React.ReactNode }): React.JSX.Element {
+  return <section className="settings-step" aria-labelledby={`settings-step-${number}`}>
+    <div className="settings-step-marker" aria-hidden="true">{number}</div>
+    <div className="settings-step-body">
+      <header className="settings-step-head"><h3 id={`settings-step-${number}`}>{title}</h3>{summary && <p>{summary}</p>}</header>
+      {children}
+    </div>
+  </section>
+}
+
+export function SettingsPage({ fish, onUpdate, onFishBusy, gemini, geminiMessage, settings, keyStatus, keyBusy, keyMessage, keyError, voiceProfileBusy, voiceProfileMessage, voiceProfileError, onCheckGemini, onSaveGeminiKey, onSelectGeminiKey, onRemoveGeminiKey, onExportVoiceProfile, onImportVoiceProfile, onVoiceCreated }: SettingsProps): React.JSX.Element {
   const [keyLabel, setKeyLabel] = useState('Chiave aggiuntiva')
   const [keyDraft, setKeyDraft] = useState('')
+  const usesGemini = settings.providerId !== 'fish-openrouter'
   const activeKeyName = geminiKeyLabel(settings.geminiKeySource, keyStatus)
-  const activeVoiceName = settings.replicatedVoice?.displayName || 'Nessuna voce personale'
+  const voice = settings.replicatedVoice
+  const locked = keyBusy || voiceProfileBusy
   async function saveKey(): Promise<void> {
     if (await onSaveGeminiKey({ label: keyLabel, apiKey: keyDraft })) setKeyDraft('')
   }
+  function keyAvailability(source: GeminiKeySource): { available: boolean; text: string } {
+    if (source === 'environment') return { available: Boolean(keyStatus?.environmentConfigured), text: keyStatus?.environmentConfigured ? 'Disponibile' : 'Non configurata' }
+    if (source === 'project') return { available: Boolean(keyStatus?.projectConfigured), text: keyStatus?.projectConfigured ? 'Disponibile' : 'Non configurata' }
+    return { available: Boolean(keyStatus?.savedLabel && keyStatus.secureStorageAvailable), text: 'Salvata cifrata' }
+  }
+  const sources = KEY_SOURCES.filter((source) => source !== 'saved' || keyStatus?.savedLabel)
+  const inUse = usesGemini ? `Gemini · ${activeKeyName} · ${voice?.displayName ?? 'voce predefinita'}` : `Fish · ${settings.fishVoice?.displayName ?? 'nessun campione salvato'}`
+
   return <div className="content settings-page">
-    <div className="page-intro"><span className="eyebrow">CONFIGURAZIONE</span><h2>Impostazioni</h2><p>La voce personale segue la chiave selezionata. Modello e audio sono condivisi.</p></div>
-    <section className="panel"><h3>Voce per Console e NEB Live</h3>
-      <label>Provider vocale<select aria-label="Provider vocale" value={settings.providerId} disabled={keyBusy || voiceProfileBusy} onChange={e=>onUpdate({providerId:e.target.value as AppSettings['providerId']})}><option value="gemini">Gemini</option><option value="fish-openrouter">Fish · OpenRouter</option></select></label>
-      {settings.providerId === 'fish-openrouter' && <label>Modello Fish<select aria-label="Modello Fish" value={settings.fishModel} disabled={keyBusy || voiceProfileBusy} onChange={e=>{
-        const model=e.target.value as AppSettings['fishModel']
-        if(model==='fish-audio/s2.1-pro' && !window.confirm('Fish Pro e a pagamento in base all\'utilizzo. Autorizzi l\'uso di questo modello per le prossime generazioni?')) return
-        onUpdate({fishModel:model})
-      }}><option value="fish-audio/s2.1-pro-free:free">Fish S2.1 Pro Free · gratuito</option><option value="fish-audio/s2.1-pro">Fish S2.1 Pro · a pagamento</option></select></label>}
-    </section>
-    <FishVoicePanel settings={settings} status={fish} locked={keyBusy || voiceProfileBusy} onChanged={onVoiceCreated} onBusy={onFishBusy} />
-    <section className="settings-scope-overview" aria-label="Quali impostazioni cambiano con la chiave">
-      <div className="scope-card scope-card-active"><span className="scope-tag">Solo chiave attiva</span><strong>{activeKeyName}</strong><span>Voce personale: {activeVoiceName}</span><p>La voce scelta in Console, il profilo esportato o importato e una nuova clonazione riguardano questa chiave.</p></div>
-      <div className="scope-card"><span className="scope-tag scope-tag-shared">Condivise tra le chiavi</span><strong>Modello e uscita audio</strong><span>{settings.geminiModel}</span><p>Modello, dispositivo di uscita e volume restano uguali quando cambi chiave. Li regoli in Console.</p></div>
-    </section>
-    <section className="panel">
-      <span className="eyebrow">CONNESSIONE</span><h3>Gemini API</h3>
-      <p>Connessione per <strong>{activeKeyName}</strong>: <strong>{geminiMessage}</strong></p>
-      <p>Chiave disponibile: <strong>{info?.geminiConfigured ? 'Sì' : 'No'}</strong>.</p>
-      <div className="inline-actions"><button className="secondary-button" onClick={onCheckGemini}><Icon name="refresh" /> Ricontrolla connessione</button><a href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">Chiavi Google AI Studio <Icon name="external" size={13} /></a></div>
-    </section>
-    <section className="panel gemini-key-panel">
-      <span className="eyebrow">CREDENZIALI</span><h3>Scegli la chiave Gemini</h3>
-      <p>Quando cambi chiave, l’app ripristina automaticamente la sua voce personale e la voce selezionata in Console.</p>
-      <label>Chiave attiva<select value={settings.geminiKeySource} disabled={keyBusy} onChange={(event) => void onSelectGeminiKey(event.target.value as GeminiKeySource)}><option value="environment">{geminiKeyLabel('environment', keyStatus)} · {keyStatus?.environmentConfigured ? 'disponibile' : 'non configurata'}</option><option value="project" disabled={!keyStatus?.projectConfigured}>{geminiKeyLabel('project', keyStatus)} · {keyStatus?.projectConfigured ? 'disponibile' : 'non configurata'}</option><option value="saved" disabled={!keyStatus?.savedLabel || !keyStatus.secureStorageAvailable}>{keyStatus?.savedLabel || 'Chiave aggiuntiva cifrata'} · {keyStatus?.savedLabel ? 'salvata' : 'non salvata'}</option></select></label>
-      <div className="key-voice-summary" aria-label="Voci personali per chiave"><div className={settings.geminiKeySource === 'environment' ? 'diag-row is-active' : 'diag-row'}><span>{geminiKeyLabel('environment', keyStatus)}</span><strong>{settings.voiceProfiles.environment.replicatedVoice?.displayName || 'Nessuna voce personale'}</strong></div><div className={settings.geminiKeySource === 'project' ? 'diag-row is-active' : 'diag-row'}><span>{geminiKeyLabel('project', keyStatus)}</span><strong>{settings.voiceProfiles.project.replicatedVoice?.displayName || 'Nessuna voce personale'}</strong></div>{keyStatus?.savedLabel && <div className={settings.geminiKeySource === 'saved' ? 'diag-row is-active' : 'diag-row'}><span>{keyStatus.savedLabel}</span><strong>{settings.voiceProfiles.saved.replicatedVoice?.displayName || 'Nessuna voce personale'}</strong></div>}</div>
-      <details className="extra-key-details"><summary>Gestisci una chiave aggiuntiva</summary><p>Se ti serve una terza chiave, puoi salvarla cifrata sul dispositivo. Dopo il salvataggio l’app mostra soltanto il nome.</p><form className="gemini-key-form" onSubmit={(event) => { event.preventDefault(); void saveKey() }}>
-        <label>Nome della chiave<input type="text" value={keyLabel} maxLength={40} autoComplete="off" onChange={(event) => setKeyLabel(event.target.value)} /></label>
-        <label>Nuova chiave API<input type="password" value={keyDraft} autoComplete="off" spellCheck={false} placeholder="Incolla la chiave qui" onChange={(event) => setKeyDraft(event.target.value)} /></label>
-        <div className="inline-actions"><button className="secondary-button" type="submit" disabled={keyBusy || !keyDraft.trim() || !keyLabel.trim() || !keyStatus?.secureStorageAvailable}>Salva chiave aggiuntiva</button><button className="text-button" type="button" disabled={keyBusy || !keyStatus?.savedLabel} onClick={() => void onRemoveGeminiKey()}>Rimuovi chiave aggiuntiva</button></div>
-      </form></details>
-      {keyStatus && !keyStatus.secureStorageAvailable && <p className="hint">L’archiviazione cifrata non è disponibile in questo ambiente. Apri l’app Windows nativa per salvare una seconda chiave.</p>}
-      {keyMessage && <p className="voice-profile-message" role="status">{keyMessage}</p>}
-      {keyError && <p className="notice error" role="alert">{keyError}</p>}
-    </section>
-    <section className="panel voice-profile">
-      <span className="eyebrow">PROFILO VOCE · SOLO {activeKeyName.toLocaleUpperCase('it-IT')}</span><h3>Esporta o importa la voce di {activeKeyName}</h3>
-      <p>Il profilo esporta solo ID, nome e modello della voce. Non include chiavi, registrazioni, testo o routing audio.</p>
-      <p>Voce personale di questa chiave: <strong>{activeVoiceName}</strong>. L’importazione è verificata con {activeKeyName} e non modifica il profilo delle altre chiavi.</p>
-      <div className="action-row"><button disabled={!settings.replicatedVoice || voiceProfileBusy} onClick={onExportVoiceProfile}><Icon name="upload" /> Esporta profilo</button><button disabled={voiceProfileBusy} onClick={onImportVoiceProfile}><Icon name="copy" /> Importa profilo</button></div>
-      {voiceProfileMessage && <p className="voice-profile-message" role="status">{voiceProfileMessage}</p>}
-      {voiceProfileError && <p className="notice error" role="alert">{voiceProfileError}</p>}
-    </section>
-    <VoiceReplicationWizard gemini={{ ...gemini, message: geminiMessage }} settings={settings} activeKeyName={activeKeyName} onCreated={onVoiceCreated} />
-    <section className="panel"><span className="eyebrow">PRIVACY</span><h3>Testo e audio</h3><p>La generazione invia il testo al provider selezionato. Fish invia anche campione e trascrizione a ogni richiesta; il riferimento locale resta cifrato. La rimozione locale non cancella eventuali dati conservati dai provider remoti.</p></section>
+    <header className="settings-intro">
+      <h2>Impostazioni</h2>
+      <p>Scegli il motore, poi la chiave e la voce. Ogni passo dipende da quello prima.</p>
+      <p className="settings-in-use"><span className="status-dot green" aria-hidden="true" /> In uso: <strong>{inUse}</strong></p>
+    </header>
+
+    <Step number={1} title="Motore vocale" summary="Vale per Console e NEB Live.">
+      <div className="settings-fields">
+        <label>Provider vocale<select aria-label="Provider vocale" value={settings.providerId} disabled={locked} onChange={e=>onUpdate({providerId:e.target.value as AppSettings['providerId']})}><option value="gemini">Gemini</option><option value="fish-openrouter">Fish · OpenRouter</option></select></label>
+        {!usesGemini && <label>Modello Fish<select aria-label="Modello Fish" value={settings.fishModel} disabled={locked} onChange={e=>{
+          const model=e.target.value as AppSettings['fishModel']
+          if(model==='fish-audio/s2.1-pro' && !window.confirm('Fish Pro e a pagamento in base all\'utilizzo. Autorizzi l\'uso di questo modello per le prossime generazioni?')) return
+          onUpdate({fishModel:model})
+        }}><option value="fish-audio/s2.1-pro-free:free">Fish S2.1 Pro Free · gratuito</option><option value="fish-audio/s2.1-pro">Fish S2.1 Pro · a pagamento</option></select></label>}
+      </div>
+    </Step>
+
+    {usesGemini ? <>
+      <Step number={2} title="Chiave Gemini" summary="Ogni chiave ha la sua voce personale. Modello, uscita audio e volume restano uguali e si regolano in Console.">
+        <div className={gemini.ready ? 'settings-connection ready' : 'settings-connection'} role="status">
+          <span className="status-dot" aria-hidden="true" />
+          <span>{activeKeyName}: <strong>{geminiMessage}</strong></span>
+          <button className="secondary-button" type="button" onClick={onCheckGemini}><Icon name="refresh" size={14} /> Ricontrolla connessione</button>
+        </div>
+        <fieldset className="key-list" disabled={keyBusy}>
+          <legend className="visually-hidden">Chiave attiva</legend>
+          {sources.map((source) => {
+            const availability = keyAvailability(source)
+            const voiceName = settings.voiceProfiles[source].replicatedVoice?.displayName
+            const active = settings.geminiKeySource === source
+            return <label key={source} className={active ? 'key-option is-active' : 'key-option'}>
+              <input type="radio" name="gemini-key" value={source} checked={active} disabled={!availability.available} onChange={() => void onSelectGeminiKey(source)} />
+              <span className="key-option-name">{geminiKeyLabel(source, keyStatus)}<small>{active ? 'In uso' : availability.text}</small></span>
+              <span className={voiceName ? 'key-option-voice' : 'key-option-voice is-empty'}>{voiceName ?? 'Nessuna voce personale'}</span>
+            </label>
+          })}
+        </fieldset>
+        <details className="settings-disclosure">
+          <summary>{keyStatus?.savedLabel ? `Gestisci ${keyStatus.savedLabel}` : 'Aggiungi una terza chiave'}</summary>
+          <p>La chiave viene salvata cifrata su questo PC; dopo il salvataggio vedi solo il nome. Puoi crearla da <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">Google AI Studio <Icon name="external" size={12} /></a>.</p>
+          <form className="gemini-key-form" onSubmit={(event) => { event.preventDefault(); void saveKey() }}>
+            <label>Nome della chiave<input type="text" value={keyLabel} maxLength={40} autoComplete="off" onChange={(event) => setKeyLabel(event.target.value)} /></label>
+            <label>Nuova chiave API<input type="password" value={keyDraft} autoComplete="off" spellCheck={false} placeholder="Incolla la chiave qui" onChange={(event) => setKeyDraft(event.target.value)} /></label>
+            <div className="inline-actions"><button className="secondary-button" type="submit" disabled={keyBusy || !keyDraft.trim() || !keyLabel.trim() || !keyStatus?.secureStorageAvailable}>Salva chiave aggiuntiva</button>{keyStatus?.savedLabel && <button className="text-button danger" type="button" disabled={keyBusy} onClick={() => void onRemoveGeminiKey()}>Rimuovi chiave aggiuntiva</button>}</div>
+          </form>
+          {keyStatus && !keyStatus.secureStorageAvailable && <p className="hint">L’archiviazione cifrata non è disponibile in questo ambiente. Apri l’app Windows nativa per salvare una terza chiave.</p>}
+        </details>
+        {keyMessage && <p className="settings-message" role="status">{keyMessage}</p>}
+        {keyError && <p className="notice error" role="alert">{keyError}</p>}
+      </Step>
+
+      <Step number={3} title="Voce personale" summary={<>La voce clonata con <strong>{activeKeyName}</strong>. Le altre chiavi non cambiano.</>}>
+        {voice ? <div className="voice-card">
+          <div className="voice-card-main"><strong>{voice.displayName}</strong><span>{voice.model} · creata il {new Date(voice.createdAt).toLocaleDateString('it-IT')}{voice.expiresAt ? ` · scade il ${new Date(voice.expiresAt).toLocaleDateString('it-IT')}` : ''}</span></div>
+          <div className="voice-card-actions"><button className="secondary-button" type="button" disabled={voiceProfileBusy} onClick={onExportVoiceProfile}><Icon name="upload" size={14} /> Esporta profilo</button><button className="secondary-button" type="button" disabled={voiceProfileBusy} onClick={onImportVoiceProfile}><Icon name="copy" size={14} /> Importa profilo</button></div>
+        </div> : <div className="voice-card is-empty">
+          <div className="voice-card-main"><strong>Nessuna voce personale</strong><span>Creane una qui sotto, oppure importa un profilo esportato con questa stessa chiave.</span></div>
+          <div className="voice-card-actions"><button className="secondary-button" type="button" disabled={voiceProfileBusy} onClick={onImportVoiceProfile}><Icon name="copy" size={14} /> Importa profilo</button></div>
+        </div>}
+        <p className="hint">Il profilo contiene solo ID, nome e modello della voce: niente chiavi né registrazioni.</p>
+        {voiceProfileMessage && <p className="settings-message" role="status">{voiceProfileMessage}</p>}
+        {voiceProfileError && <p className="notice error" role="alert">{voiceProfileError}</p>}
+        <details className="settings-disclosure voice-create" open={!voice}>
+          <summary>{voice ? 'Crea una nuova voce' : 'Crea la voce'} per {activeKeyName}</summary>
+          {voice && <p className="settings-caution">La nuova voce sostituirà <strong>{voice.displayName}</strong> su questa chiave. Prima premi <strong>Esporta profilo</strong> per poterla ripristinare.</p>}
+          <VoiceReplicationWizard gemini={{ ...gemini, message: geminiMessage }} activeKeyName={activeKeyName} onCreated={onVoiceCreated} />
+        </details>
+      </Step>
+    </> : <Step number={2} title="Voce Fish" summary="Il campione e la trascrizione con cui Fish riproduce la voce.">
+      <FishVoicePanel settings={settings} status={fish} locked={locked} onChanged={onVoiceCreated} onBusy={onFishBusy} />
+    </Step>}
+
+    <p className="settings-privacy">Il testo da pronunciare viene inviato al provider scelto. Fish riceve anche campione e trascrizione a ogni richiesta; qui restano cifrati. Rimuoverli da questo PC non cancella i dati conservati dai provider.</p>
   </div>
 }
 

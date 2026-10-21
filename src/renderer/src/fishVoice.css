@@ -1,10 +1,11 @@
-.fish-voice-panel fieldset { display: grid; gap: 14px; min-width: 0; }
-.fish-voice-panel label:not(.file-button) { display: grid; gap: 6px; min-width: 0; }
+.fish-voice-panel fieldset { display: grid; min-width: 0; }
+.fish-voice-panel .settings-disclosure fieldset > :first-child { margin-top: 6px; }
 .fish-voice-panel input:not([type="checkbox"]):not([type="file"]),
 .fish-voice-panel textarea { width: 100%; box-sizing: border-box; }
-.fish-voice-panel textarea { min-height: 100px; padding: 12px; border: 1px solid #3b5260; border-radius: 6px; background: var(--field); color: #f4fafb; line-height: 1.6; resize: vertical; }
-.fish-voice-panel audio { width: 100%; max-width: 420px; }
-.fish-voice-panel .fish-consent { display: flex !important; align-items: flex-start; gap: 10px; }
-.fish-consent input { flex: 0 0 auto; margin-top: 3px; }
+.fish-voice-panel textarea { min-height: 100px; padding: 12px; border: 1px solid #3b5260; border-radius: 7px; background: var(--field); color: #f4fafb; font-size: 12px; line-height: 1.6; resize: vertical; }
+.fish-voice-panel .fish-file { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.fish-voice-panel .fish-file .file-name { margin: 0; }
+.fish-voice-panel audio { width: 100%; max-width: 420px; margin-top: 12px; }
+.fish-voice-panel .fish-consent { display: flex !important; align-items: flex-start; gap: 10px; margin-top: 16px; color: var(--soft); font-size: 11px; line-height: 1.5; }
+.fish-consent input { flex: 0 0 auto; margin-top: 2px; accent-color: var(--accent-strong); }
 .fish-consent span, .fish-voice-panel .file-name { overflow-wrap: anywhere; }
-.fish-voice-panel .inline-actions { flex-wrap: wrap; }

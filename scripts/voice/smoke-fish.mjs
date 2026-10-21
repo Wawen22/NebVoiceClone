@@ -36,13 +36,14 @@ async function run() {
   try {
     const page=await application.firstWindow()
     await page.getByRole('button',{name:'Impostazioni',exact:true}).click()
+    // Settings shows the Fish reference only once Fish is the selected provider.
+    await page.getByLabel('Provider vocale').selectOption('fish-openrouter')
     await page.getByLabel('Nome del profilo Fish').fill('Voce di prova')
     await page.getByLabel('Campione Fish WAV').setInputFiles(referencePath)
     await page.getByLabel('Trascrizione esatta del campione').fill(transcript)
     await page.getByRole('checkbox',{name:/Autorizzo l'invio/}).check()
     await page.getByRole('button',{name:'Salva riferimento Fish',exact:true}).click()
     await page.getByText('Riferimento Fish salvato cifrato.',{exact:true}).waitFor()
-    await page.getByLabel('Provider vocale').selectOption('fish-openrouter')
     assert.equal(await page.getByLabel('Modello Fish').inputValue(),'fish-audio/s2.1-pro-free:free')
     // Exercise the real trusted IPC and resampler without playing audio into a call or starting Simli.
     for(const text of phrases) {

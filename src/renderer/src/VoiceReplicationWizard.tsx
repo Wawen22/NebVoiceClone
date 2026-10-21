@@ -9,7 +9,7 @@ type Kind = 'reference' | 'consent'
 type Capture = { kind: Kind; phase: VoiceActivityPhase }
 type CaptureSession = { kind: Kind; recorder: MediaRecorder; stream: MediaStream; context: AudioContext; timer: ReturnType<typeof setInterval>; detector: VoiceActivityDetector; startedAt: number; clip: VoiceClipRange | null; cancelled: boolean }
 
-export function VoiceReplicationWizard({ gemini, settings, activeKeyName, onCreated }: { gemini: ProviderStatus; settings: AppSettings; activeKeyName: string; onCreated: (next: AppSettings) => void }): React.JSX.Element {
+export function VoiceReplicationWizard({ gemini, activeKeyName, onCreated }: { gemini: ProviderStatus; activeKeyName: string; onCreated: (next: AppSettings) => void }): React.JSX.Element {
   const [name, setName] = useState('La mia voce')
   const [reference, setReference] = useState<PreparedVoiceAudio | null>(null)
   const [consent, setConsent] = useState<PreparedVoiceAudio | null>(null)
@@ -178,26 +178,23 @@ export function VoiceReplicationWizard({ gemini, settings, activeKeyName, onCrea
     finally { setBusy(false) }
   }
 
-  return <section className="panel voice-wizard">
-    <span className="eyebrow">GEMINI / VOCE PERSONALE · SOLO {activeKeyName.toLocaleUpperCase('it-IT')}</span><h3>Crea la tua voce per {activeKeyName}</h3>
-    <p>Questa azione crea una voce per {activeKeyName}. Se ne hai già una, la nuova voce sostituirà solo il profilo locale di questa chiave. Le altre chiavi manterranno le proprie voci.</p>
-    <p>Usa solo la tua voce adulta. Le registrazioni vengono inviate a Google quando premi Crea voce. L’audio resta in memoria durante questa sessione; viene salvato solo l’ID della voce creata.</p>
-    <div className="wizard-step"><strong><span className="step-number">1</span> Stato API</strong><span className={gemini.ready ? 'wizard-ready' : 'wizard-warning'}>{gemini.message}</span></div>
-    <div className="wizard-step"><strong><span className="step-number">2</span> Voce di riferimento</strong><p>Parla naturalmente per 10–30 secondi in una stanza tranquilla. Usa lo stesso microfono per entrambe le clip. La registrazione inizia quando viene rilevata la voce e termina dopo una pausa. Ascolta l’anteprima prima di continuare.</p>
+  return <div className="voice-wizard">
+    <p>Usa solo una voce adulta di chi dà il consenso. Le registrazioni vengono inviate a Google quando premi Crea voce e restano in memoria solo durante questa sessione: viene salvato soltanto l’ID della voce creata in {activeKeyName}.</p>
+    {!gemini.ready && <p className="notice error" role="alert">Gemini non è pronto: {gemini.message}. Controlla la connessione al passo 2.</p>}
+    <div className="wizard-step"><strong><span className="step-number">1</span> Voce di riferimento</strong><p>Parla naturalmente per 10–30 secondi in una stanza tranquilla. Usa lo stesso microfono per entrambe le clip. La registrazione inizia quando viene rilevata la voce e termina dopo una pausa. Ascolta l’anteprima prima di continuare.</p>
       <AudioInput kind="reference" audio={reference} capture={capture} processing={processing} microphones={microphones} microphoneId={microphoneId} findingMicrophones={findingMicrophones} onMicrophoneChange={setMicrophoneId} onRefreshMicrophones={() => void refreshMicrophones(true)} onChoose={choose} onRecord={toggleRecording} onDiscard={discard} />
     </div>
-    <div className="wizard-step"><strong><span className="step-number">3</span> Consenso</strong><p>Leggi ad alta voce questa frase esatta in una sola registrazione. Fai una breve pausa dopo l’ultima parola.</p><blockquote lang="it">{GEMINI_CONSENT_PHRASE_IT}</blockquote><button type="button" className="text-button copy-consent" onClick={() => { void navigator.clipboard.writeText(GEMINI_CONSENT_PHRASE_IT).then(() => setCopied(true)).catch((reason: unknown) => setError(`Copia non riuscita: ${message(reason)}`)) }}><Icon name="copy" /> {copied ? 'Copiata' : 'Copia frase'}</button>
+    <div className="wizard-step"><strong><span className="step-number">2</span> Consenso</strong><p>Leggi ad alta voce questa frase esatta in una sola registrazione. Fai una breve pausa dopo l’ultima parola.</p><blockquote lang="it">{GEMINI_CONSENT_PHRASE_IT}</blockquote><button type="button" className="text-button copy-consent" onClick={() => { void navigator.clipboard.writeText(GEMINI_CONSENT_PHRASE_IT).then(() => setCopied(true)).catch((reason: unknown) => setError(`Copia non riuscita: ${message(reason)}`)) }}><Icon name="copy" /> {copied ? 'Copiata' : 'Copia frase'}</button>
       <AudioInput kind="consent" audio={consent} capture={capture} processing={processing} microphones={microphones} microphoneId={microphoneId} findingMicrophones={findingMicrophones} onMicrophoneChange={setMicrophoneId} onRefreshMicrophones={() => void refreshMicrophones(true)} onChoose={choose} onRecord={toggleRecording} onDiscard={discard} />
       <p className="hint">Frase verificata nella <a href={GEMINI_VOICE_REPLICATION_DOCS} target="_blank" rel="noreferrer">documentazione Gemini <Icon name="external" size={13} /></a>.</p>
     </div>
-    <div className="wizard-step"><strong><span className="step-number">4</span> Verifica e crea</strong><p>Se necessario, le registrazioni vengono convertite localmente in WAV PCM mono, 24 kHz, 16 bit.</p>
+    <div className="wizard-step"><strong><span className="step-number">3</span> Verifica e crea</strong><p>Se necessario, le registrazioni vengono convertite localmente in WAV PCM mono, 24 kHz, 16 bit.</p>
       <label>Nome della voce<input className="voice-name" value={name} maxLength={60} onChange={(event) => setName(event.target.value)} /></label>
       <label className="checkbox"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> Confermo che entrambe le registrazioni contengono la mia voce e acconsento alla creazione di una voce sintetica con Gemini.</label>
       <div className="action-row"><button className="primary" disabled={!gemini.ready || !reference || !consent || !confirmed || busy || Boolean(capture) || Boolean(processing) || !name.trim()} onClick={() => void create()}>{busy ? 'CREAZIONE IN CORSO…' : 'CREA VOCE'}</button></div>
       {error && <div className="notice error" role="alert">{error}</div>}{result && <div className="notice" role="status">{result}</div>}
     </div>
-    {settings.replicatedVoice && <div className="wizard-step"><strong>Voce Gemini salvata</strong><div className="diag-row"><span>Nome</span><strong>{settings.replicatedVoice.displayName}</strong></div><div className="diag-row"><span>ID voce</span><strong>{settings.replicatedVoice.id}</strong></div><div className="diag-row"><span>Creata</span><strong>{new Date(settings.replicatedVoice.createdAt).toLocaleString('it-IT')}</strong></div><div className="diag-row"><span>Modello</span><strong>{settings.replicatedVoice.model}</strong></div>{settings.replicatedVoice.expiresAt && <div className="diag-row"><span>Scade</span><strong>{new Date(settings.replicatedVoice.expiresAt).toLocaleString('it-IT')}</strong></div>}</div>}
-  </section>
+  </div>
 }
 
 function AudioInput({ kind, audio, capture, processing, microphones, microphoneId, findingMicrophones, onMicrophoneChange, onRefreshMicrophones, onChoose, onRecord, onDiscard }: {
