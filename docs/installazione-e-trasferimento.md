@@ -1,8 +1,8 @@
-# Installazione e trasferimento — NEB Voice Console 0.3.5
+# Installazione e trasferimento — NEB Voice Console 0.3.6
 
 ## Installazione su Windows
 
-Esegui `NEB-Voice-Console-Setup-0.3.5.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
+Esegui `NEB-Voice-Console-Setup-0.3.6.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
 
 L'installer non contiene chiavi API, registrazioni personali o impostazioni. Non è firmato con un certificato di distribuzione; Windows può mostrare un avviso di autore sconosciuto.
 
