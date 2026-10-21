@@ -17,9 +17,11 @@ const salt = randomBytes(16), iv = randomBytes(12), key = scryptSync(password, s
 const settings = { schemaVersion: 1, geminiKeySource: 'environment', voiceProfiles: {
   environment: { replicatedVoice: { id: 'voice_smoke123', displayName: 'Smoke voice', model: 'gemini-3.8-flash-tts', createdAt: '2026-10-01' }, selectedVoiceId: 'voice_smoke123' }
 } }
+const run = { history: [], audio: [], notes: '', screenshots: [], durationMs: 0, captureWarning: '', finished: false }
+const review = { schemaVersion: 1, id: 'review-smoke', updatedAt: '2026-10-21T00:00:00.000Z', stage: 'plan', scenario: 'Smoke scenario', whatToDo: '', skills: '', minMinutes: 5, maxMinutes: 15, durationSource: 'scenario', targetTurns: 10, uiOptions: '', scenarioImages: [], plan: 'Smoke plan', openingText: '', confirmed: false, notes: '', runs: { A: run, B: run }, report: null, model: 'smoke', costUsd: 0 }
 const payload = {
   version: 1,
-  files: { 'settings.json': Buffer.from(JSON.stringify(settings)).toString('base64') },
+  files: { 'settings.json': Buffer.from(JSON.stringify(settings)).toString('base64'), 'neb-s2s-review.json': Buffer.from(JSON.stringify(review)).toString('base64') },
   secrets: {
     'gemini-key.json': { metadata: { version: 1, label: 'Smoke key' }, plain: 'synthetic-key-no-provider-access' },
     'fish-voice.json': { metadata: { version: 1 }, plain: 'synthetic-fish-fixture' }
@@ -66,10 +68,11 @@ try {
   assert.equal(recovered.environment.GEMINI_API_KEY, payload.environment.GEMINI_API_KEY)
   assert.equal(recovered.environment.OPENROUTER_API_KEY, payload.environment.OPENROUTER_API_KEY)
   assert.equal(JSON.parse(Buffer.from(recovered.files['settings.json'], 'base64')).replicatedVoice.id, 'voice_smoke123')
+  assert.equal(JSON.parse(Buffer.from(recovered.files['neb-s2s-review.json'], 'base64')).plan, 'Smoke plan')
   const before = await readFile(join(dataDirectory, 'settings.json'))
   assert.notEqual((await command('import', input, 'deliberately incorrect password')).code, 0)
   assert.deepEqual(await readFile(join(dataDirectory, 'settings.json')), before)
-  console.log('PASS: packaged resources, import/export, Windows DPAPI, profiles, environment keys and wrong-password preservation.')
+  console.log('PASS: packaged resources, import/export, Windows DPAPI, profiles, S2S review session, environment keys and wrong-password preservation.')
 } finally {
   // Only these freshly created, isolated fixture directories may be removed.
   assert.equal(dataDirectory, join(process.env.APPDATA, `neb-voice-console-${instance}`))

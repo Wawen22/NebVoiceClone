@@ -1,8 +1,8 @@
-# Installazione e trasferimento — NEB Voice Console 0.3.4
+# Installazione e trasferimento — NEB Voice Console 0.3.5
 
 ## Installazione su Windows
 
-Esegui `NEB-Voice-Console-Setup-0.3.4.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
+Esegui `NEB-Voice-Console-Setup-0.3.5.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
 
 L'installer non contiene chiavi API, registrazioni personali o impostazioni. Non è firmato con un certificato di distribuzione; Windows può mostrare un avviso di autore sconosciuto.
 
@@ -43,6 +43,7 @@ Lo script rileva l'installazione standard. Se hai scelto un'altra cartella, aggi
 - Chiavi Gemini, OpenRouter e Simli presenti nell'ambiente di origine, più l'eventuale chiave Gemini aggiuntiva salvata.
 - Campione, trascrizione e profilo Fish già salvati nell'app.
 - Progetti Outlier, configurazione NEB Live, impostazioni locali dell'interfaccia (zoom, avatar, posizione anteprima, barra progetti) e configurazione dell'uscita avatar.
+- La sessione di revisione S2S in corso (scenario, piano, prove A/B con note, audio e screenshot, rapporto). Il backup ha un limite di 64 MiB: se la sessione contiene molto audio, rimuovi alcuni file prima di esportare.
 
 Il backup usa AES-256-GCM e una chiave derivata dalla password con scrypt. All'importazione le credenziali vengono ricifrate con la protezione locale di Windows. Non basta copiare i file originali cifrati: sono legati all'utente Windows.
 

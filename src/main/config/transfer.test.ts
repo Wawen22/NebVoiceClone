@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS } from '../../shared/contracts'
+import { newReviewSession } from '../../shared/s2sReview'
 
 const state = vi.hoisted(() => ({ directory: '', machine: 'source', available: true }))
 vi.mock('electron', () => ({
@@ -46,6 +47,8 @@ it('transfers all key profiles, local storage and secrets across machines, re-en
   await writeFile(join(state.directory, 'Local Storage/leveldb/000003.log'), 'avatar-and-zoom')
   await writeFile(join(state.directory, 'Local Storage/leveldb/LOCK'), 'not copied')
   await writeFile(join(state.directory, 'connection.json'), 'machine-specific: do not copy')
+  const review = { ...newReviewSession(), stage: 'plan', scenario: 'Prenotazione hotel', plan: 'Piano guidato' }
+  await writeFile(join(state.directory, 'neb-s2s-review.json'), JSON.stringify(review))
   process.env.GEMINI_API_KEY = 'environment-key'
   process.env.SIMLI_API_KEY = 'avatar-key'
   const archive = join(root, 'backup.nebbackup')
@@ -68,6 +71,7 @@ it('transfers all key profiles, local storage and secrets across machines, re-en
   expect(await readFile(join(state.directory, 'Local Storage/leveldb/000003.log'), 'utf8')).toBe('avatar-and-zoom')
   await expect(readFile(join(state.directory, 'Local Storage/leveldb/LOCK'))).rejects.toMatchObject({ code: 'ENOENT' })
   await expect(readFile(join(state.directory, 'connection.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(JSON.parse(await readFile(join(state.directory, 'neb-s2s-review.json'), 'utf8'))).toMatchObject({ id: review.id, stage: 'plan', scenario: 'Prenotazione hotel', plan: 'Piano guidato' })
   delete process.env.GEMINI_API_KEY; delete process.env.SIMLI_API_KEY
   await loadPortableEnvironment()
   expect(process.env.GEMINI_API_KEY).toBe('environment-key')
@@ -90,6 +94,14 @@ it('rejects path traversal and unknown environment variables even in authenticat
   await expect(importTransfer(archive, password)).rejects.toThrow('percorso')
   await writeFile(archive, await encryptTransfer({ version: 1, files: {}, secrets: {}, environment: { NODE_OPTIONS: '--inspect' } }, password))
   await expect(importTransfer(archive, password)).rejects.toThrow('Chiavi')
+})
+
+it('rejects a corrupt S2S review session before changing any destination files', async () => {
+  const archive = join(root, 'corrupt-review.nebbackup')
+  await writeFile(join(state.directory, 'settings.json'), 'previous-settings')
+  await writeFile(archive, await encryptTransfer({ version: 1, files: { 'neb-s2s-review.json': Buffer.from(JSON.stringify({ ...newReviewSession(), schemaVersion: 99 })).toString('base64') }, secrets: {}, environment: {} }, password))
+  await expect(importTransfer(archive, password)).rejects.toThrow('Sessione S2S non valida')
+  expect(await readFile(join(state.directory, 'settings.json'), 'utf8')).toBe('previous-settings')
 })
 
 it('keeps an existing archive and refuses unavailable local encryption', async () => {

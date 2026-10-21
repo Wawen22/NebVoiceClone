@@ -7,8 +7,9 @@ import { PORTABLE_ENVIRONMENT_KEYS } from './portableEnvironment'
 import { parseSettings } from '../../shared/settings'
 import { parseLiveConfig } from '../../shared/live'
 import { parseOutlierData } from '../../shared/outlier'
+import { parseReviewSession } from '../../shared/s2sReview'
 
-const FILES = ['settings.json', 'neb-live-config.json', 'outlier-projects.json', 'avatar-output.json'] as const
+const FILES = ['settings.json', 'neb-live-config.json', 'outlier-projects.json', 'avatar-output.json', 'neb-s2s-review.json'] as const
 const SECRETS = ['gemini-key.json', 'fish-voice.json'] as const
 interface Payload { version: 1; files: Record<string, string>; secrets: Record<string, { metadata: Record<string, unknown>; plain: string }>; environment: Record<string, string> }
 const localStorageFile = (name: string): boolean => /^Local Storage\/leveldb\/(?:CURRENT|MANIFEST-\d+|\d+\.(?:ldb|log))$/.test(name)
@@ -59,6 +60,7 @@ function validatePayload(value: unknown): Payload {
     if (name === 'settings.json') parseSettings(JSON.parse(text))
     if (name === 'neb-live-config.json') parseLiveConfig(JSON.parse(text))
     if (name === 'outlier-projects.json') parseOutlierData(JSON.parse(text))
+    if (name === 'neb-s2s-review.json') parseReviewSession(JSON.parse(text))
     if (name === 'avatar-output.json') {
       const avatar = JSON.parse(text)
       if (!/^[a-f0-9]{64}$/.test(avatar.token) || !Number.isInteger(avatar.port) || avatar.port < 1 || avatar.port > 65535) throw new Error('Configurazione avatar non valida.')
