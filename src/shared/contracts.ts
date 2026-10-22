@@ -172,6 +172,8 @@ export interface DesktopApi extends OutlierApi, S2SApi, LiveApi, S2SReviewApi, A
   setConversationMode(enabled: boolean): Promise<ConversationModeStatus>
   onConversationRequested(callback: () => void): () => void
   onStopRequested(callback: () => void): () => void
+  onLiveToggleRequested(callback: () => void): () => void
+  isLiveShortcutAvailable(): Promise<boolean>
   setZoomFactor(factor: number): void
   getZoomFactor(): number
   paraphraseReadyLines(texts: string[]): Promise<string[]>

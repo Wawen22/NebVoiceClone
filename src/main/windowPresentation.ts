@@ -2,6 +2,7 @@ import type { ConversationModeStatus } from '../shared/contracts'
 
 export const FOCUS_WINDOW_SHORTCUT = 'Ctrl+Alt+V'
 export const STOP_SPEECH_SHORTCUT = 'Ctrl+Alt+S'
+export const LIVE_TOGGLE_SHORTCUT = 'Ctrl+Alt+L'
 export const CONVERSATION_WINDOW_SIZE = { width: 560, height: 520 } as const
 
 export interface WindowBounds {
@@ -45,13 +46,15 @@ export class WindowPresentationController {
   private conversationModeEnabled = false
   private globalShortcutAvailable = false
   private stopShortcutAvailable = false
+  private liveShortcutAvailable = false
   private previousPresentation: PreviousPresentation | null = null
 
   constructor(
     private readonly getWindow: () => PresentationWindow | undefined,
     private readonly shortcuts: ShortcutRegistry,
     private readonly onConversationRequested: () => void = () => undefined,
-    private readonly onStopRequested: () => void = () => undefined
+    private readonly onStopRequested: () => void = () => undefined,
+    private readonly onLiveToggleRequested: () => void = () => undefined
   ) {}
 
   setConversationMode(enabled: boolean): ConversationModeStatus {
@@ -105,15 +108,19 @@ export class WindowPresentationController {
       this.onConversationRequested()
     })
     this.stopShortcutAvailable = this.shortcuts.register(STOP_SPEECH_SHORTCUT, this.onStopRequested)
+    // Works while NEB is in the background, so the user can stay on the browser tab.
+    this.liveShortcutAvailable = this.shortcuts.register(LIVE_TOGGLE_SHORTCUT, this.onLiveToggleRequested)
     return this.globalShortcutAvailable
   }
 
   dispose(): void {
     this.shortcuts.unregister(FOCUS_WINDOW_SHORTCUT)
     this.shortcuts.unregister(STOP_SPEECH_SHORTCUT)
+    this.shortcuts.unregister(LIVE_TOGGLE_SHORTCUT)
   }
 
   isStopShortcutAvailable(): boolean { return this.stopShortcutAvailable }
+  isLiveShortcutAvailable(): boolean { return this.liveShortcutAvailable }
 
   private status(enabled: boolean): ConversationModeStatus {
     return { enabled, globalShortcutAvailable: this.globalShortcutAvailable }

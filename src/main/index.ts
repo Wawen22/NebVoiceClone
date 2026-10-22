@@ -33,7 +33,8 @@ const windowPresentation = new WindowPresentationController(
   () => mainWindow ?? undefined,
   globalShortcut,
   () => mainWindow?.webContents.send('window:openConversationMode'),
-  () => { outlier?.controller.stop(); mainWindow?.webContents.send('window:stopSpeech') }
+  () => { outlier?.controller.stop(); mainWindow?.webContents.send('window:stopSpeech') },
+  () => mainWindow?.webContents.send('window:toggleLive')
 )
 
 function createWindow(): void {

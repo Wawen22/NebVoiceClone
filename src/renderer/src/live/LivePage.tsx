@@ -10,6 +10,7 @@ import { LiveTimingPanel } from './LiveTimingPanel'
 import { LiveMaterials } from './LiveMaterials'
 import { DEFAULT_LIVE_OPTIONS } from './controller'
 import { S2SWorkspace } from './S2SWorkspace'
+import { LIVE_TOGGLE_SHORTCUT_LABEL, liveToggleAction } from './liveShortcut'
 import './live.css'
 
 interface LivePageProps {
@@ -21,6 +22,8 @@ interface LivePageProps {
   platform: string | undefined
   geminiReady: boolean
   stopAvailable: boolean
+  /** Mirrors the disabled fieldset around the page, which the global shortcut would otherwise bypass. */
+  shortcutBlocked: boolean
   browserSetupRequest?: number
   onOpenDiagnostics?: () => void
 }
@@ -38,7 +41,7 @@ function errorMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason)
 }
 
-export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, platform, geminiReady, stopAvailable, browserSetupRequest, onOpenDiagnostics }: LivePageProps): React.JSX.Element {
+export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, platform, geminiReady, stopAvailable, shortcutBlocked, browserSetupRequest, onOpenDiagnostics }: LivePageProps): React.JSX.Element {
   const [config, setConfig] = useState<LiveConfig | null>(() => draftCache?.config ?? null)
   const [saved, setSaved] = useState(() => draftCache?.saved ?? '')
   const [loading, setLoading] = useState(!draftCache)
@@ -57,6 +60,8 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
   const [extensionId, setExtensionId] = useState('')
   const [setupBusy, setSetupBusy] = useState(false)
   const [setupError, setSetupError] = useState('')
+  const [toggleShortcutAvailable, setToggleShortcutAvailable] = useState(true)
+  const toggleShortcut = useRef<() => void>(() => undefined)
   const configToggle = useRef<HTMLButtonElement>(null)
   const mounted = useRef(true)
   const saveInProgress = useRef(false)
@@ -82,6 +87,26 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
     : live.unavailableReason
   const canStart = Boolean(config && profile?.name.trim() && !loading && !loadError && !prerequisites && !locked && !limitsError)
   const canResume = live.snapshot.phase === 'paused' && !prerequisites && !live.starting && !saving && !limitsDirty
+  toggleShortcut.current = () => {
+    const paused = live.snapshot.phase === 'paused'
+    const reason = prerequisites || loadError || limitsError || (loading ? 'Caricamento dei profili…' : '')
+      || (paused && limitsDirty ? 'Salva i limiti modificati.' : '') || (!paused && !profile?.name.trim() ? 'Dai un nome al profilo.' : '')
+    const action = liveToggleAction({ guided, blocked: shortcutBlocked, starting: live.starting, active: live.active, paused, canStart, canResume, reason })
+    if (action.kind === 'ignore') return
+    if (action.kind === 'refuse') { setActionError(action.message); return }
+    setActionError('')
+    if (action.kind === 'start') void start()
+    else if (action.kind === 'pause') live.pause()
+    else { setTakeover(false); live.resume() }
+  }
+
+  useEffect(() => window.neb.onLiveToggleRequested(() => toggleShortcut.current()), [])
+
+  useEffect(() => {
+    let current = true
+    void window.neb.isLiveShortcutAvailable().then((available) => { if (current) setToggleShortcutAvailable(available) }).catch(() => undefined)
+    return () => { current = false }
+  }, [])
 
   useEffect(() => {
     if (browserSetupRequest) { setConfigOpen(true); setSettingsTab('audio') }
@@ -242,7 +267,7 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
             <div className="neb-live-meter" role="meter" aria-label="Livello audio della scheda" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(1, Math.max(0, live.snapshot.level)) * 100)}><span style={{ width: `${Math.min(100, Math.max(0, live.snapshot.level * 100))}%` }} /></div>
           </div>
           <div className="neb-live-controls">
-            {!live.active && live.snapshot.phase !== 'paused' && <button type="button" className="primary-button neb-live-start" disabled={!canStart} onClick={() => void start()}><Play size={16} />{live.starting ? 'Avvio…' : 'Avvia conversazione'}</button>}
+            {!live.active && live.snapshot.phase !== 'paused' && <button type="button" className="primary-button neb-live-start" disabled={!canStart} onClick={() => void start()} title={toggleShortcutAvailable ? `Avvia conversazione (${LIVE_TOGGLE_SHORTCUT_LABEL})` : undefined}><Play size={16} />{live.starting ? 'Avvio…' : 'Avvia conversazione'}</button>}
             {live.active && <><button type="button" className="secondary-button" onClick={live.pause}><Pause size={15} />Pausa</button><button type="button" className="secondary-button" onClick={() => { setTakeover(true); live.pause() }}><Mic size={15} />Prendi controllo</button></>}
             {live.snapshot.phase === 'listening' && <button type="button" className="secondary-button" disabled={!live.canRespond || !captureReady} onClick={live.respondNow} title="Analizza la domanda e gli allegati disponibili quando l’interlocutore ha finito"><Play size={15} />Rispondi ora</button>}
             {live.snapshot.phase === 'paused' && <button type="button" className="primary-button neb-live-start" disabled={!canResume} onClick={() => { setTakeover(false); live.resume() }}><Play size={15} />Riprendi ascolto</button>}
@@ -307,6 +332,7 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
               <p className="neb-live-note">Una risposta di NEB conta come un turno. La durata include le pause. Per un’intervista di circa 30 minuti puoi impostare 45 minuti e 100 risposte.</p>
               {saveMessage && <p className="neb-live-note neb-live-success" role="status">{saveMessage}</p>}
             </div>
+            <p className="neb-live-note">{toggleShortcutAvailable ? <><kbd>{LIVE_TOGGLE_SHORTCUT_LABEL}</kbd> avvia, mette in pausa o riprende la conversazione Libera anche con NEB in secondo piano.</> : <>{LIVE_TOGGLE_SHORTCUT_LABEL} non disponibile: è usata da un’altra applicazione. Liberala e riavvia NEB.</>}</p>
             <p className="neb-live-note"><kbd>Esc</kbd> o <kbd>Ctrl+Alt+S</kbd> fermano NEB. <strong>Stop</strong> conserva la trascrizione; <strong>Nuova conversazione</strong> la pulisce. Esporta prima se vuoi conservarla.</p>
             <details className="neb-live-details neb-live-log"><summary>Eventi e tempi{live.snapshot.log.length ? ` · ${live.snapshot.log.length}` : ''}</summary>{live.snapshot.log.length ? <ol>{live.snapshot.log.slice(-40).map((entry, index) => <li key={`${entry.atMs}-${index}`}><time>{liveTimestamp(entry.atMs)}</time><span>{entry.text}</span>{entry.qwenMs !== undefined && <small>Qwen {(entry.qwenMs / 1000).toFixed(1)} s</small>}</li>)}</ol> : <p className="neb-live-note">I tempi appariranno dopo l’avvio.</p>}</details>
             <p className="neb-live-note">Audio e contesto sono inviati a Qwen tramite OpenRouter; Gemini genera la voce. Audio e trascrizione non vengono salvati automaticamente.</p>

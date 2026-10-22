@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   CONVERSATION_WINDOW_SIZE,
   FOCUS_WINDOW_SHORTCUT,
+  LIVE_TOGGLE_SHORTCUT,
   STOP_SPEECH_SHORTCUT,
   WindowPresentationController,
   type PresentationWindow,
@@ -50,6 +51,16 @@ describe('WindowPresentationController', () => {
     expect(window.setBounds).toHaveBeenLastCalledWith({ x: 80, y: 120, width: 1260, height: 850 })
     expect(window.setMinimumSize).toHaveBeenLastCalledWith(980, 680)
     expect(window.setAlwaysOnTop).toHaveBeenLastCalledWith(true)
+  })
+
+  it('registers the NEB Live toggle as a global shortcut', () => {
+    const shortcuts = createShortcutRegistry()
+    const onLiveToggle = vi.fn()
+    const controller = new WindowPresentationController(() => createWindow(), shortcuts, undefined, undefined, onLiveToggle)
+
+    controller.registerFocusShortcut()
+    expect(shortcuts.register).toHaveBeenCalledWith(LIVE_TOGGLE_SHORTCUT, onLiveToggle)
+    expect(controller.isLiveShortcutAvailable()).toBe(true)
   })
 
   it('reports an unavailable global shortcut without blocking conversation mode', () => {
@@ -127,8 +138,9 @@ describe('WindowPresentationController', () => {
     controller.registerFocusShortcut()
     controller.dispose()
 
-    expect(shortcuts.unregister).toHaveBeenCalledTimes(2)
+    expect(shortcuts.unregister).toHaveBeenCalledTimes(3)
     expect(shortcuts.unregister).toHaveBeenCalledWith(FOCUS_WINDOW_SHORTCUT)
     expect(shortcuts.unregister).toHaveBeenCalledWith(STOP_SPEECH_SHORTCUT)
+    expect(shortcuts.unregister).toHaveBeenCalledWith(LIVE_TOGGLE_SHORTCUT)
   })
 })

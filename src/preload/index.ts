@@ -90,6 +90,12 @@ const api: DesktopApi = {
     ipcRenderer.on('window:stopSpeech', listener)
     return () => ipcRenderer.removeListener('window:stopSpeech', listener)
   },
+  onLiveToggleRequested: (callback) => {
+    const listener = (): void => callback()
+    ipcRenderer.on('window:toggleLive', listener)
+    return () => ipcRenderer.removeListener('window:toggleLive', listener)
+  },
+  isLiveShortcutAvailable: () => ipcRenderer.invoke('window:isLiveShortcutAvailable'),
   setZoomFactor: (factor) => webFrame.setZoomFactor(factor),
   getZoomFactor: () => webFrame.getZoomFactor(),
   paraphraseReadyLines: (texts) => ipcRenderer.invoke('openrouter:paraphraseReadyLines', texts),

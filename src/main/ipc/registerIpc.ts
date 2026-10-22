@@ -294,6 +294,10 @@ export function registerIpc(
     if (typeof enabled !== 'boolean') throw new Error('Conversation mode must be a boolean.')
     return windowPresentation.setConversationMode(enabled)
   })
+  ipcMain.handle('window:isLiveShortcutAvailable', (event) => {
+    assertTrusted(event.sender, event.senderFrame)
+    return windowPresentation.isLiveShortcutAvailable()
+  })
   ipcMain.handle('openrouter:paraphraseReadyLines', async (event, texts: unknown) => {
     assertTrusted(event.sender, event.senderFrame)
     if (!Array.isArray(texts)) throw new Error('Formato battute non valido.')
