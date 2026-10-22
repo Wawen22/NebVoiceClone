@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { LiveController, type LiveTimingRecorder } from './controller'
-import type { LiveConfig, LiveDecision, LiveTurnRequest } from '../../../shared/live'
+import type { LiveConfig, LiveDecision, LiveTextEvent, LiveTurnRequest } from '../../../shared/live'
 import type { LiveMaterial } from '../../../shared/liveMaterials'
 
 const config: LiveConfig = { schemaVersion: 1, background: 'Esperienza documentata', persona: 'Diretto e naturale', selectedProfileId: 'interview', profiles: [{ id: 'interview', name: 'Colloquio', context: 'Sviluppo', language: 'it', tone: 'professional' }] }
@@ -42,8 +42,8 @@ describe('NEB Live free conversation', () => {
     const h = setup(); h.controller.start(config, false, { silenceMs: 1500 }); h.feed(10, true); h.jump(700); h.feed(15)
     h.replies[0].resolve(decision()); await settle(); h.feed(3); h.feed(8)
     expect(h.plays[0].start()).toBe(true)
-    expect(h.controller.snapshot.log.find(item => item.kind === 'turn-response')).toMatchObject({ durationMs: 3300, turnNumber: 1, breakdown: { beforeQwenMs: 2200, qwenMs: 0, beforeVoiceMs: 300, voiceStartMs: 800 } })
-    expect(h.controller.snapshot.log.find(item => item.kind === 'voice-start')).toMatchObject({ durationMs: 800 })
+    expect(h.controller.snapshot.log.find(item => item.kind === 'turn-response')).toMatchObject({ durationMs: 3300, turnNumber: 1, breakdown: { beforeQwenMs: 2200, qwenMs: 0, beforeVoiceMs: 100, voiceStartMs: 1000 } })
+    expect(h.controller.snapshot.log.find(item => item.kind === 'voice-start')).toMatchObject({ durationMs: 1000 })
   })
   it('correlates voice metrics and rejects late callbacks from a stopped session', async () => {
     const h = setup(); h.controller.start(config, false); h.feed(10, true); h.feed(15)
@@ -70,7 +70,7 @@ describe('NEB Live free conversation', () => {
     const h = setup(); h.controller.start(config, false); h.feed(10, true); h.feed(25)
     h.replies[0].resolve(decision()); await settle(); h.feed(3)
     h.feed(8); h.plays[0].start()
-    expect(h.controller.snapshot.log.find((item) => item.kind === 'voice-start')).toMatchObject({ durationMs: 800 })
+    expect(h.controller.snapshot.log.find((item) => item.kind === 'voice-start')).toMatchObject({ durationMs: 1000 })
     expect(h.controller.snapshot.log.find((item) => item.kind === 'decision')?.qwenMs).toBe(100)
     expect(h.controller.snapshot.log.some((item) => item.kind === 'reasoning-start')).toBe(true)
   })
@@ -116,7 +116,7 @@ describe('NEB Live free conversation', () => {
     expect(h.controller.snapshot.phase).toBe('listening')
     expect(h.controller.snapshot.turns).toBe(1)
     expect(h.controller.snapshot.history).toHaveLength(2)
-    expect(h.controller.snapshot.log.find(item => item.kind === 'turn-response')).toMatchObject({ durationMs: 4600, breakdown: { beforeQwenMs: 1500, qwenMs: 1000, beforeVoiceMs: 2100, voiceStartMs: 0 } })
+    expect(h.controller.snapshot.log.find(item => item.kind === 'turn-response')).toMatchObject({ durationMs: 4600, breakdown: { beforeQwenMs: 1500, qwenMs: 1000, beforeVoiceMs: 1800, voiceStartMs: 300 } })
   })
 
   it('bounds voice failures, preserves the question, and lets Stop cancel a queued recovery', async () => {
@@ -601,5 +601,71 @@ describe('NEB Live free conversation', () => {
     expect(h.controller.snapshot.startedAt).toBe(0)
     h.jump(24 * 60000); h.feed(1)
     expect(h.controller.snapshot.phase).toBe('paused')
+  })
+})
+
+describe('NEB Live streamed replies', () => {
+  function streaming() {
+    let now = 0
+    const texts: ((event: LiveTextEvent) => void)[] = [], replies: ReturnType<typeof deferred<LiveDecision>>[] = []
+    const plays: { segments: string[]; signal: AbortSignal; start: () => boolean; done: ReturnType<typeof deferred<void>> }[] = []
+    const controller = new LiveController({ now: () => now, changed: () => undefined,
+      decide: (_request, _signal, onText) => { texts.push(onText); const next = deferred<LiveDecision>(); replies.push(next); return next.promise },
+      speak: () => Promise.reject(new Error('Whole-reply speech is not expected while streaming.')),
+      speakSegments: async (segments, signal, start) => {
+        const play = { segments: [] as string[], signal, start, done: deferred<void>() }
+        plays.push(play)
+        for await (const segment of segments) play.segments.push(segment)
+        return play.done.promise
+      }
+    })
+    const feed = (count: number, voice = false) => { for (let i = 0; i < count; i++) { now += 100; controller.feed(frame(voice)); controller.tick() } }
+    return { controller, texts, replies, plays, feed }
+  }
+
+  it('starts the voice on the first sentence and ends the turn with the full streamed reply', async () => {
+    const h = streaming(); h.controller.start(config, false); h.feed(10, true); h.feed(15)
+    h.texts[0]({ transcript: 'Come affronti il debugging?' })
+    h.texts[0]({ segment: 'Partirei dai log.' }); await settle()
+    expect(h.controller.snapshot.phase).toBe('preparing-voice')
+    expect(h.plays).toHaveLength(1)
+    expect(h.plays[0].start()).toBe(true)
+    h.texts[0]({ segment: 'Poi un caso riproducibile.' }); await settle()
+    expect(h.controller.snapshot.history.map(item => [item.role, item.text])).toEqual([['interlocutor', 'Come affronti il debugging?'], ['neb', 'Partirei dai log. Poi un caso riproducibile.']])
+    h.replies[0].resolve(decision('Partirei dai log. Poi un caso riproducibile. Fine.')); await settle()
+    expect(h.plays[0].segments).toEqual(['Partirei dai log.', 'Poi un caso riproducibile.', 'Fine.'])
+    expect(h.controller.snapshot.phase).toBe('speaking')
+    h.plays[0].done.resolve(); await settle()
+    expect(h.controller.snapshot.phase).toBe('listening')
+    expect(h.controller.snapshot.history.at(-1)).toMatchObject({ role: 'neb', text: 'Partirei dai log. Poi un caso riproducibile. Fine.' })
+    expect(h.controller.snapshot.turns).toBe(1)
+    expect(h.controller.snapshot.log.find(item => item.kind === 'turn-response')?.breakdown).toMatchObject({ qwenMs: 0 })
+  })
+
+  it('cancels both Qwen and the voice when the interlocutor speaks again before playback', async () => {
+    const h = streaming(); h.controller.start(config, false); h.feed(10, true); h.feed(15)
+    h.texts[0]({ transcript: 'Domanda?' }); h.texts[0]({ segment: 'Una risposta iniziale.' }); await settle()
+    h.feed(3, true)
+    expect(h.controller.snapshot.phase).toBe('listening')
+    expect(h.plays[0].signal.aborted).toBe(true)
+    h.texts[0]({ segment: 'Frase obsoleta.' })
+    expect(h.plays[0].segments).toEqual(['Una risposta iniziale.'])
+  })
+
+  it('measures a repaired reply that streams without a transcript event, keeping the question first', async () => {
+    const h = streaming(); h.controller.start(config, false); h.feed(10, true); h.feed(15)
+    h.texts[0]({ segment: 'Risposta dopo la correzione.' }); await settle()
+    expect(h.plays[0].start()).toBe(true)
+    expect(h.controller.snapshot.log.some(item => item.kind === 'turn-response')).toBe(true)
+    h.replies[0].resolve(decision('Risposta dopo la correzione.')); await settle()
+    expect(h.controller.snapshot.history.map(item => item.role)).toEqual(['interlocutor', 'neb'])
+  })
+
+  it('keeps the question when the streamed voice fails before any audio', async () => {
+    const h = streaming(); h.controller.start(config, false); h.feed(10, true); h.feed(15)
+    h.texts[0]({ transcript: 'Domanda?' }); h.texts[0]({ segment: 'Una risposta iniziale.' }); await settle()
+    h.plays[0].done.reject(new Error('Gemini temporary failure')); h.replies[0].resolve(decision('Una risposta iniziale.')); await settle()
+    expect(h.controller.snapshot.phase).toBe('paused')
+    expect(h.controller.snapshot.log.some(item => item.kind === 'voice-error')).toBe(true)
   })
 })

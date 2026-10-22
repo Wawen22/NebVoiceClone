@@ -21,7 +21,7 @@ import { ReviewStore } from '../live/reviewStore'
 import { runS2SReview } from '../providers/s2sReview'
 import { parseReviewRequest } from '../../shared/s2sReview'
 import { generateLiveTurn } from '../providers/live'
-import { parseLiveTurnRequest } from '../../shared/live'
+import { parseLiveTurnRequest, type LiveTextEvent } from '../../shared/live'
 import { captureLiveSource, getLiveCaptureSources, importLiveImage, readLiveClipboardImage } from '../live/materialCapture'
 import { createAvatarSession } from '../avatar/provider'
 import type { AvatarOutputRelay } from '../avatar/outputRelay'
@@ -131,7 +131,10 @@ export function registerIpc(
     activeLiveTurn?.controller.abort()
     const operation = { id: request.requestId, controller: new AbortController() }
     activeLiveTurn = operation
-    try { return await generateLiveTurn(request, { signal: operation.controller.signal }) }
+    const onText = (text: LiveTextEvent): void => {
+      if (!operation.controller.signal.aborted && !event.sender.isDestroyed()) event.sender.send('live:text', request.requestId, text)
+    }
+    try { return await generateLiveTurn(request, { signal: operation.controller.signal, onText }) }
     finally { if (activeLiveTurn === operation) activeLiveTurn = null }
   })
   ipcMain.handle('live:cancel', (event, id: unknown) => {

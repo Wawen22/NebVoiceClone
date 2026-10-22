@@ -34,10 +34,12 @@ export interface LiveTurnRequest {
 }
 export interface LiveQwenStep { kind: 'decision' | 'transcription' | 'repair'; durationMs: number; costLookupMs: number; completionTokens?: number }
 export interface LiveDecision { action: 'speak' | 'wait' | 'pause' | 'complete'; transcript: string; text: string; reason: string; costUsd: number | null; qwenMs: number; knownCostUsd?: number; repairAttempted?: boolean; retryable?: boolean; validationIssue?: string; qwenSteps?: LiveQwenStep[] }
+/** Early output of a streamed turn: the recognized question, then validated sentences to speak. */
+export type LiveTextEvent = { transcript: string } | { segment: string }
 export interface LiveApi {
   getLiveConfig(): Promise<LiveConfig>
   saveLiveConfig(config: LiveConfig): Promise<LiveConfig>
-  generateLiveTurn(request: LiveTurnRequest): Promise<LiveDecision>
+  generateLiveTurn(request: LiveTurnRequest, onText?: (event: LiveTextEvent) => void): Promise<LiveDecision>
   cancelLiveTurn(requestId?: string): Promise<void>
   getLiveCaptureSources(): Promise<LiveCaptureSource[]>
   captureLiveSource(sourceId: string): Promise<LiveImageData>

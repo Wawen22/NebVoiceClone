@@ -1,7 +1,8 @@
-import { DEFAULT_LIVE_LIMITS, MAX_LIVE_AUDIO_BYTES, liveReasoningTimeoutMs, parseLiveConfig, parseLiveLimits, type LiveLimits, type LiveConfig, type LiveDecision, type LiveHistoryItem, type LiveTurnRequest } from '../../../shared/live'
+import { DEFAULT_LIVE_LIMITS, MAX_LIVE_AUDIO_BYTES, liveReasoningTimeoutMs, parseLiveConfig, parseLiveLimits, type LiveLimits, type LiveConfig, type LiveDecision, type LiveHistoryItem, type LiveTextEvent, type LiveTurnRequest } from '../../../shared/live'
 import { parseLiveMaterials, type LiveMaterial } from '../../../shared/liveMaterials'
 import type { SpeechTimingMetadata } from '../../../shared/speechMetrics'
 import { responseBreakdown, type TimingBreakdown } from './timingMetrics'
+import { LiveSegmentQueue } from './segmentQueue'
 
 export type LivePhase = 'idle' | 'listening' | 'thinking' | 'ready' | 'preparing-voice' | 'speaking' | 'paused' | 'stopped' | 'completed'
 export interface LiveOptions { silenceMs: number; responseTimeoutMs: number; maxDurationMs: number; maxTurns: number; maxCostUsd: number }
@@ -16,8 +17,10 @@ export interface LiveSnapshot {
 }
 interface Dependencies {
   now(): number
-  decide(request: LiveTurnRequest, signal: AbortSignal): Promise<LiveDecision>
+  decide(request: LiveTurnRequest, signal: AbortSignal, onText: (event: LiveTextEvent) => void): Promise<LiveDecision>
   speak(text: string, signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder): Promise<void>
+  /** Speaks a reply while it is still being written; without it NEB waits for the complete decision. */
+  speakSegments?(segments: AsyncIterable<string>, signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder): Promise<void>
   changed(snapshot: LiveSnapshot): void
 }
 
@@ -30,6 +33,7 @@ export class LiveController {
   private serial = 0
   private operation: AbortController | null = null
   private playing: LiveUtterance | null = null
+  private stream: LiveSegmentQueue | null = null
   private proposal: LiveDecision | null = null
   private proposalAt = 0
   private phaseAt = 0
@@ -153,6 +157,7 @@ export class LiveController {
     if (this.snapshot.phase === 'preparing-voice' && now - this.phaseAt >= this.options.responseTimeoutMs) {
       const pending = this.proposal
       if (pending) this.recoverVoice(pending, 'La voce non ha prodotto audio entro il tempo previsto.')
+      else if (this.stream) this.recoverStreamedVoice('La voce non ha prodotto audio entro il tempo previsto.')
       return
     }
     if (this.snapshot.phase === 'listening') {
@@ -160,7 +165,7 @@ export class LiveController {
       else if (this.waitingAt !== null && !this.waitRechecked && now - this.waitingAt >= 5000 && this.audioMs - this.lastVoiceMs >= 8000) {
         this.log('end-of-turn', 'Silenzio prolungato: rivaluto la domanda senza attendere nuovo audio.'); void this.reason(false, true)
       }
-    } else if (this.snapshot.phase === 'ready' && this.proposal && now - this.proposalAt >= 300 && this.audioMs - this.lastVoiceMs >= this.options.silenceMs) {
+    } else if (this.snapshot.phase === 'ready' && this.proposal && now >= this.proposalAt && this.audioMs - this.lastVoiceMs >= this.options.silenceMs) {
       const proposal = this.proposal; this.proposal = null; void this.speak(proposal)
     }
   }
@@ -222,10 +227,27 @@ export class LiveController {
     this.reasoningTimeoutMs = Math.max(liveReasoningTimeoutMs(opening || visualOnly ? 0 : pcm.length), this.snapshot.materials.some((item) => item.kind === 'image') ? 60000 : 0)
     this.phase('thinking', opening ? 'Preparo una presentazione nel tuo stile…' : visualOnly ? 'Qwen analizza gli allegati e l’ultima domanda…' : `Domanda acquisita · ${(pcm.length / 32000).toFixed(1)} s. Qwen prepara la risposta…`)
     this.log('reasoning-start', `Richiesta Qwen · ${(pcm.length / 32000).toFixed(1)} s di audio.`)
+    const turn: { stream: LiveSegmentQueue | null; transcriptShown: boolean } = { stream: null, transcriptShown: false }
+    const current = () => session === this.session && token === this.serial && !operation.signal.aborted && this.active
+    const onText = (event: LiveTextEvent): void => {
+      if (!current()) return
+      if ('transcript' in event) {
+        if (event.transcript.trim() && !opening && !visualOnly) { this.showTranscript(event.transcript.trim()); turn.transcriptShown = true; this.publish() }
+        return
+      }
+      if (turn.stream) { turn.stream.push(event.segment); this.updatePlaying(turn.stream.text); return }
+      if (!this.dependencies.speakSegments || this.snapshot.phase !== 'thinking' || !this.withinLimits()) return
+      // Speak the first validated sentence now; Qwen keeps writing the rest.
+      const stream = new LiveSegmentQueue(); stream.push(event.segment); turn.stream = stream
+      this.decisionTiming = { startedAt, completedAt: this.dependencies.now() }
+      this.log('stream-start', 'Prima frase di Qwen ricevuta: avvio la voce mentre la risposta continua.')
+      // A repaired reply carries no transcript event, but it still answers the question just heard.
+      void this.voice({ stream }, token, operation, !opening && !visualOnly)
+    }
     try {
       const result = await this.dependencies.decide({ requestId: `live-${session}-${token}`, profile: { ...this.profile }, background: this.config.background, persona: this.config.persona,
         ...(this.config.s2s ? { s2s: { ...this.config.s2s, elapsedSeconds: Math.max(0, (this.dependencies.now() - this.snapshot.startedAt) / 1000), userTurns: this.snapshot.history.filter(item => item.role === 'neb').length } } : {}),
-        history: this.snapshot.history.filter((item) => visualOnly || item.id !== this.remoteTurnId).slice(-60).map(({ role, text, partial }) => ({ role, text, ...(partial ? { partial: true } : {}) })), ...(opening ? { opening: true } : visualOnly ? { visualOnly: true } : { audioPcm: pcm }), ...(endOfTurn ? { endOfTurn: true } : {}), ...(this.snapshot.materials.length ? { materials: [...this.snapshot.materials] } : {}) }, operation.signal)
+        history: this.snapshot.history.filter((item) => visualOnly || item.id !== this.remoteTurnId).slice(-60).map(({ role, text, partial }) => ({ role, text, ...(partial ? { partial: true } : {}) })), ...(opening ? { opening: true } : visualOnly ? { visualOnly: true } : { audioPcm: pcm }), ...(endOfTurn ? { endOfTurn: true } : {}), ...(this.snapshot.materials.length ? { materials: [...this.snapshot.materials] } : {}) }, operation.signal, onText)
       if (session !== this.session) return
       if (result.costUsd === null || !Number.isFinite(result.costUsd) || result.costUsd < 0) {
         if (this.snapshot.costKnown) this.log('accounting', 'Costo OpenRouter parziale: alcuni importi non sono disponibili. Il budget controlla soltanto i costi ricevuti.')
@@ -236,7 +258,16 @@ export class LiveController {
       const accepted = token === this.serial && !operation.signal.aborted
       this.log(accepted ? 'decision' : 'discarded', result.reason, { costUsd: result.costUsd, qwenMs: result.qwenMs, ...(result.qwenSteps ? { qwenSteps: result.qwenSteps } : {}) })
       if (result.repairAttempted) this.log('repair', `Decisione Qwen incompleta: ${result.validationIssue ?? 'correzione tentata sulla stessa domanda.'}`)
-      if (!accepted) { if (this.active) this.withinLimits(); this.publish(); return }
+      if (!accepted) { turn.stream?.close(); if (this.active) this.withinLimits(); this.publish(); return }
+      if (turn.stream) {
+        // The voice already owns this operation and returns to listening once the queue drains.
+        const queue = turn.stream
+        if (!turn.transcriptShown && result.transcript.trim()) this.insertTranscriptBeforePlaying(result.transcript.trim())
+        if (result.action === 'speak') queue.finish(result.text)
+        else queue.close()
+        this.updatePlaying(queue.text); this.publish()
+        return
+      }
       this.operation = null
       if (result.transcript.trim()) this.showTranscript(result.transcript)
       if (!this.withinLimits()) return
@@ -261,6 +292,8 @@ export class LiveController {
       this.proposal = result; this.proposalAt = this.dependencies.now(); this.snapshot.nextText = result.text
       this.phase('ready', 'Risposta pronta · verifico che l’interlocutore abbia finito.')
     } catch (error) {
+      // Sentences already playing finish; the reply simply ends where Qwen stopped.
+      if (turn.stream) { turn.stream.close(); this.log('reasoning-error', error instanceof Error ? error.message : 'Elaborazione interrotta durante la risposta.'); return }
       if (token === this.serial && !operation.signal.aborted) this.pause(error instanceof Error ? error.message : 'Elaborazione non riuscita.', true)
     }
   }
@@ -268,40 +301,76 @@ export class LiveController {
   private async speak(decision: LiveDecision): Promise<void> {
     if (!this.withinLimits()) return
     const token = ++this.serial
+    const operation = new AbortController(); this.operation = operation
+    this.proposal = decision
+    await this.voice({ decision }, token, operation, decision.transcript.trim().length > 0)
+  }
+
+  private async voice(content: { decision: LiveDecision } | { stream: LiveSegmentQueue }, token: number, operation: AbortController, answersSpeech: boolean): Promise<void> {
     const session = this.session
     const responseId = `response-${session}-${token}`
     const decisionTiming = this.decisionTiming
-    const operation = new AbortController(); this.operation = operation
-    this.proposal = decision
-    this.snapshot.nextText = decision.text
+    const text = (): string => 'decision' in content ? content.decision.text : content.stream.text
+    if ('stream' in content) this.stream = content.stream
+    this.snapshot.nextText = text()
     this.phase('preparing-voice', 'Preparo la tua voce…')
     const preparingAt = this.dependencies.now()
     this.log('voice-preparing', 'Avvio generazione della voce.', { responseId })
+    const onStarted = (): boolean => {
+      if (token !== this.serial || operation.signal.aborted || !this.active) return false
+      if (this.audioMs - this.lastVoiceMs < this.options.silenceMs) { this.cancel(); this.phase('listening', 'L’interlocutore sta parlando · attendo.'); return false }
+      this.playing = this.addHistory('neb', text())
+      this.snapshot.turns++
+      const playbackAt = this.dependencies.now()
+      this.log('voice-start', 'Primo audio in riproduzione.', { durationMs: Math.round(playbackAt - preparingAt), responseId })
+      if (answersSpeech && this.voiceVersion > 0 && this.lastSpeechAt !== null) {
+        this.log('turn-response', 'Fine del parlato rilevato → primo audio in riproduzione.', { durationMs: Math.round(playbackAt - this.lastSpeechAt), responseId, turnNumber: this.snapshot.turns, breakdown: decisionTiming ? responseBreakdown(this.lastSpeechAt, decisionTiming.startedAt, decisionTiming.completedAt, preparingAt, playbackAt) : null })
+      }
+      this.resetAudio()
+      this.phase('speaking', 'NEB parla · ascolto eventuali interruzioni.')
+      return true
+    }
+    const timing: LiveTimingRecorder = (kind, durationMs, metadata) => {
+      if (session === this.session && token === this.serial && !operation.signal.aborted) this.recordTiming(kind, durationMs, metadata, responseId)
+    }
     try {
-      await this.dependencies.speak(decision.text, operation.signal, () => {
-        if (token !== this.serial || operation.signal.aborted || !this.active) return false
-        if (this.audioMs - this.lastVoiceMs < this.options.silenceMs) { this.cancel(); this.phase('listening', 'L’interlocutore sta parlando · attendo.'); return false }
-        this.playing = this.addHistory('neb', decision.text)
-        this.snapshot.turns++
-        const playbackAt = this.dependencies.now()
-        this.log('voice-start', 'Primo audio in riproduzione.', { durationMs: Math.round(playbackAt - preparingAt), responseId })
-        if (decision.transcript.trim() && this.voiceVersion > 0 && this.lastSpeechAt !== null) {
-          this.log('turn-response', 'Fine del parlato rilevato → primo audio in riproduzione.', { durationMs: Math.round(playbackAt - this.lastSpeechAt), responseId, turnNumber: this.snapshot.turns, breakdown: decisionTiming ? responseBreakdown(this.lastSpeechAt, decisionTiming.startedAt, decisionTiming.completedAt, preparingAt, playbackAt) : null })
-        }
-        this.resetAudio()
-        this.phase('speaking', 'NEB parla · ascolto eventuali interruzioni.')
-        return true
-      }, (kind, durationMs, metadata) => {
-        if (session === this.session && token === this.serial && !operation.signal.aborted) this.recordTiming(kind, durationMs, metadata, responseId)
-      })
+      if ('decision' in content) await this.dependencies.speak(content.decision.text, operation.signal, onStarted, timing)
+      else await this.dependencies.speakSegments!(content.stream, operation.signal, onStarted, timing)
       if (token !== this.serial || operation.signal.aborted) return
-      this.playing = null; this.operation = null; this.proposal = null; this.snapshot.nextText = ''
+      this.updatePlaying(text())
+      this.playing = null; this.stream = null; this.operation = null; this.proposal = null; this.snapshot.nextText = ''
       if (this.audioMs - this.lastVoiceMs > 300) this.resetAudio()
       this.phase('listening', 'Ascolto l’interlocutore.')
       this.withinLimits()
     } catch (error) {
-      if (token === this.serial && !operation.signal.aborted) this.recoverVoice(decision, error instanceof Error ? error.message : 'Generazione della voce non riuscita.')
+      if (token !== this.serial || operation.signal.aborted) return
+      const message = error instanceof Error ? error.message : 'Generazione della voce non riuscita.'
+      if ('decision' in content) this.recoverVoice(content.decision, message)
+      else this.recoverStreamedVoice(message)
     }
+  }
+
+  /** A streamed reply cannot be retried from its first words, so a failure before audio keeps the question instead. */
+  private recoverStreamedVoice(message: string): void {
+    if (this.playing) { this.recoverVoice(null, message); return }
+    this.cancel(); this.log('voice-error', message)
+    this.pause(message, true)
+  }
+
+  private updatePlaying(text: string): void {
+    const playing = this.playing
+    if (!playing || !text) return
+    this.snapshot.history = this.snapshot.history.map((item) => item.id === playing.id ? { ...item, text } : item)
+    this.playing = { ...playing, text }
+    this.snapshot.nextText = text
+  }
+
+  private insertTranscriptBeforePlaying(text: string): void {
+    const item: LiveUtterance = { id: `live-${this.session}-${this.serial}-q${this.snapshot.history.length}`, atMs: Math.max(0, this.dependencies.now() - this.snapshot.startedAt), role: 'interlocutor', text }
+    const index = this.playing ? this.snapshot.history.findIndex((entry) => entry.id === this.playing?.id) : -1
+    const history = [...this.snapshot.history]
+    history.splice(index < 0 ? history.length : index, 0, item)
+    this.snapshot.history = history.slice(-200)
   }
 
   private recoverReason(message: string): void {
@@ -317,7 +386,7 @@ export class LiveController {
     else this.remoteTurnId = this.addHistory('interlocutor', text).id
   }
 
-  private recoverVoice(decision: LiveDecision, message: string): void {
+  private recoverVoice(decision: LiveDecision | null, message: string): void {
     const started = this.playing !== null
     this.cancel()
     this.log('voice-error', message)
@@ -325,7 +394,7 @@ export class LiveController {
       // Already heard speech must never restart from the beginning.
       this.phase('listening', 'Voce interrotta · risposta segnata come parziale, ascolto la prossima domanda.')
       this.withinLimits()
-    } else if (this.voiceRetries < 1 && !/invalid|not available|unavailable|configura|non disponibile|uscita|device|rejected|select a voice/i.test(message)) {
+    } else if (decision && this.voiceRetries < 1 && !/invalid|not available|unavailable|configura|non disponibile|uscita|device|rejected|select a voice/i.test(message)) {
       this.voiceRetries++
       this.proposal = decision; this.proposalAt = this.dependencies.now() + 1500
       this.snapshot.nextText = decision.text
@@ -340,6 +409,7 @@ export class LiveController {
   }
   private cancel(): void {
     this.serial++; this.operation?.abort(); this.operation = null
+    this.stream?.close(); this.stream = null
     if (this.playing) { this.snapshot.history = this.snapshot.history.map((item) => item.id === this.playing?.id ? { ...item, partial: true } : item); this.log('partial', 'Intervento NEB interrotto; testo pronunciato solo in parte.'); this.playing = null }
     this.proposal = null; this.snapshot.nextText = ''
   }

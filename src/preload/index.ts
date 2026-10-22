@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { DesktopApi } from '../shared/contracts'
+import type { LiveTextEvent } from '../shared/live'
 
 let nextStreamId = 0
 const api: DesktopApi = {
@@ -17,7 +18,14 @@ const api: DesktopApi = {
   createAvatarSession: (faceId, limits) => ipcRenderer.invoke('avatar:session', faceId, limits),
   getLiveConfig: () => ipcRenderer.invoke('live:getConfig'),
   saveLiveConfig: (config) => ipcRenderer.invoke('live:saveConfig', config),
-  generateLiveTurn: (request) => ipcRenderer.invoke('live:generate', request),
+  generateLiveTurn: async (request, onText) => {
+    const listener = (_event: Electron.IpcRendererEvent, requestId: string, text: LiveTextEvent): void => {
+      if (requestId === request.requestId) onText?.(text)
+    }
+    ipcRenderer.on('live:text', listener)
+    try { return await ipcRenderer.invoke('live:generate', request) }
+    finally { ipcRenderer.removeListener('live:text', listener) }
+  },
   cancelLiveTurn: (id) => ipcRenderer.invoke('live:cancel', id),
   getLiveCaptureSources: () => ipcRenderer.invoke('live:captureSources'),
   captureLiveSource: (id) => ipcRenderer.invoke('live:captureSource', id),

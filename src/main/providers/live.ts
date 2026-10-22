@@ -2,6 +2,8 @@ import { LiveDecisionError, liveReasoningTimeoutMs, parseLiveDecision, parseLive
 import { S2S_QWEN_MODEL } from './qwen'
 import { liveLanguageInstruction, liveSpeechLanguageIssue } from '../../shared/liveLanguage'
 import { liveIdentityInstructions, liveIdentityIssue } from './liveIdentity'
+import { SentenceSplitter, partialDecision, readCompletionStream } from './liveStream'
+import type { LiveTextEvent } from '../../shared/live'
 
 export const guidedLiveInstructions = `MODALITÀ S2S GUIDATA: interpreta l'utente dello scenario in s2s.plan, mai il tutor/modello valutato. Il piano confermato autorizza materiale e situazione fittizia dello scenario, non fatti autobiografici reali. Non introdurre CV o lavoro se non pertinenti.
 Usa il piano come obiettivi da coprire, non un elenco da recitare. In apertura pronuncia la richiesta iniziale completa e il materiale necessario; NEB inizia. Poi reagisci a ciò che il modello ha realmente detto: sviluppa, chiedi, prova a rispondere, correggi soltanto errori effettivi. Non dare la risposta corretta se lo scenario richiede di scoprirla. Non allungare con domande ripetitive.
@@ -74,7 +76,7 @@ function decisionObject(content: unknown): Record<string, unknown> {
   return raw as Record<string, unknown>
 }
 
-export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey?: string; signal?: AbortSignal } = {}): Promise<LiveDecision> {
+export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey?: string; signal?: AbortSignal; onText?: (event: LiveTextEvent) => void } = {}): Promise<LiveDecision> {
   const request = parseLiveTurnRequest(value)
   options.signal?.throwIfAborted()
   if (request.opening && request.s2s?.openingText?.trim()) return { action: 'speak', transcript: '', text: request.s2s.openingText.trim(), reason: 'Apertura condivisa confermata dall’utente nel piano S2S.', costUsd: 0, qwenMs: 0 }
@@ -100,7 +102,35 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
   }
   const wav = request.audioPcm ? encodeWav(request.audioPcm) : undefined
 
-  const completion = async (body: unknown, kind: LiveQwenStep['kind']): Promise<Record<string, unknown>> => {
+  // Sentences already sent for speech cannot be taken back: once any is out, the
+  // turn ends with exactly those words instead of a repair that would repeat them.
+  const spoken: string[] = []
+  let streamedTranscript = '', blocked = false
+  const spokenDecision = (reason: string): LiveDecision => ({ action: 'speak', transcript: streamedTranscript || request.transcript?.trim() || transcript, text: spoken.join(' '), reason, ...metadata() })
+  const speechStream = (omitTranscript: boolean, suppliedTranscript: string | undefined) => {
+    const onText = options.onText
+    if (!onText) return undefined
+    const splitter = new SentenceSplitter()
+    if (!spoken.length) blocked = false
+    return (content: string): void => {
+      if (blocked || signal.aborted) return
+      const partial = partialDecision(content)
+      if (partial.action !== 'speak' || !partial.text) return
+      const question = omitTranscript ? suppliedTranscript?.trim() ?? '' : partial.transcript?.complete ? partial.transcript.value.trim() : null
+      if (question === null) return
+      if (!omitTranscript && !question) { blocked = true; return }
+      if (!omitTranscript && !streamedTranscript) { streamedTranscript = question; onText({ transcript: question }) }
+      const context = question || request.history.filter(item => item.role === 'interlocutor').at(-1)?.text
+      for (const segment of splitter.take(partial.text.value, partial.text.complete)) {
+        const candidate = [...spoken, segment].join(' ')
+        if (candidate.length > 4000 || liveIdentityIssue(candidate, context, request.opening) || liveSpeechLanguageIssue(candidate, request.profile.language)) { blocked = true; return }
+        spoken.push(segment)
+        onText({ segment })
+      }
+    }
+  }
+
+  const completion = async (body: Record<string, unknown>, kind: LiveQwenStep['kind'], onContent?: (content: string) => void): Promise<Record<string, unknown>> => {
     signal.throwIfAborted()
     const callStarted = performance.now()
     let costLookupMs = 0, completionTokens: number | undefined
@@ -110,9 +140,12 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
       const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST', signal,
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'NEB Voice Console Live' },
-        body: JSON.stringify(body)
+        body: JSON.stringify(onContent ? { ...body, stream: true } : body)
       })
-      const result = await response.json() as { id?: unknown; error?: unknown; choices?: { finish_reason?: string; error?: unknown; message?: { content?: unknown } }[]; usage?: { cost?: unknown; completion_tokens?: unknown } }
+      // The final SSE chunk carries usage and cost, so streaming also avoids the cost lookup.
+      const result = (onContent && response.ok && response.body && response.headers.get('content-type')?.includes('text/event-stream')
+        ? await readCompletionStream(response.body, onContent)
+        : await response.json()) as { id?: unknown; error?: unknown; choices?: { finish_reason?: string; error?: unknown; message?: { content?: unknown } }[]; usage?: { cost?: unknown; completion_tokens?: unknown } }
       const tokens = result.usage?.completion_tokens
       if (typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens >= 0) completionTokens = tokens
       let cost = validCost(result.usage?.cost)
@@ -177,7 +210,8 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
       const raw = await completion({ model: S2S_QWEN_MODEL, temperature: 0.2, max_tokens: (request.audioPcm?.length ?? 0) > 30 * 32000 ? 6000 : 2500, reasoning: { enabled: false }, provider: { require_parameters: true }, response_format: responseFormat(!omitTranscript, request.profile.language), messages: [
           { role: 'system', content: instructions + (request.s2s ? "\n" + guidedLiveInstructions : "") + (omitTranscript ? '\nPer questa richiesta il formato contiene solo action e text: NON generare transcript. La trascrizione fornita è già riconosciuta e viene conservata dal sistema senza riscritture; rispondi a quelle parole e agli allegati. Per opening/visualOnly non ci sono nuove parole dell’interlocutore.' : '') + (attempt > 0 ? '\nCorreggi la decisione precedente: con action=speak serve text non vuoto. Usa la trascrizione riconosciuta senza inventare parole mancanti. Correzione richiesta: ' + repairIssue : '') + '\nConfigurazione autorizzata dall’utente:\n' + JSON.stringify({ background: request.background, persona: request.persona, profile: request.profile }) + '\nVincolo finale di ruolo: text è la battuta dell’utente umano descritto nel background, mai la risposta del software NEB. Non correggere spontaneamente il nome e non inventare esperienze.' + '\n' + liveLanguageInstruction(request.profile.language) },
           { role: 'user', content: userContent.length > 1 ? userContent : JSON.stringify(context) }
-        ] }, attempt > 0 ? 'repair' : 'decision')
+        ] }, attempt > 0 ? 'repair' : 'decision', speechStream(omitTranscript, suppliedTranscript))
+      if (spoken.length) return spokenDecision(blocked ? 'Risposta fermata dopo le frasi già pronunciate: il resto non ha superato i controlli di identità o lingua.' : 'Decisione Qwen ricevuta in streaming.')
       // For text input the supplied transcript, not a model rewrite, is authoritative.
       if (omitTranscript) raw.transcript = request.visualOnly || request.opening ? '' : suppliedTranscript
       // These fields cannot authorize speech; tolerate omissions without another paid call.
@@ -193,6 +227,7 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
       signal.throwIfAborted()
       return { ...decision, ...metadata() }
     } catch (error) {
+      if (spoken.length) return spokenDecision(`Risposta interrotta dopo le frasi già pronunciate: ${error instanceof Error ? error.message : 'errore del provider'}`)
       if (error instanceof LiveDecisionError && !request.transcript && !request.visualOnly && error.transcript) transcript = error.transcript
       if (signal.aborted) return unavailable(error)
       if (error instanceof LiveDecisionError) {

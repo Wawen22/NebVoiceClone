@@ -98,3 +98,16 @@ it('uses the received avatar speaking event and rejects async playback failure',
   start(); expect(onStarted).toHaveBeenCalledOnce()
   fail(new Error('Disconnected')); await rejected
 })
+
+it('plays consecutive segments of one reply in a single output stream', async () => {
+  const f = fixture(), texts: string[] = [], started = vi.fn(() => true)
+  let begins = 0
+  f.engine.beginStream = async () => { begins++ }
+  f.api.synthesizeStream = async (next, onChunk) => { texts.push(next.text); onChunk(new Uint8Array([texts.length, 0])); return { generationMs: 5 } }
+  async function* segments() { yield request; yield { ...request, text: 'Seconda frase.' } }
+  const playing = streamS2SSpeech(f.api, f.engine, segments(), 'cable', new AbortController().signal, started)
+  await flush(); f.end(); await playing
+  expect(texts).toEqual(['Ciao', 'Seconda frase.'])
+  expect(f.samples).toEqual([1, 0, 2, 0])
+  expect(begins).toBe(1); expect(started).toHaveBeenCalledOnce()
+})

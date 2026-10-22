@@ -437,3 +437,52 @@ it('never authorizes speech if the language correction still returns Italian', a
   const result = await generateLiveTurn({ ...request, profile: { ...request.profile, language: 'en' } }, { apiKey: 'test' })
   expect(result).toMatchObject({ action: 'wait', text: '', retryable: true, repairAttempted: true })
 })
+
+function sse(content: string, cost = 0.002): Response {
+  const pieces = content.match(/[\s\S]{1,9}/g) ?? []
+  const body = pieces.map(piece => `data: ${JSON.stringify({ id: 'gen-s', choices: [{ delta: { content: piece } }] })}\n\n`).join('')
+    + `data: ${JSON.stringify({ choices: [{ delta: { content: '' }, finish_reason: 'stop' }], usage: { cost } })}\n\ndata: [DONE]\n\n`
+  return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+}
+
+it('streams the recognized question and each validated sentence before the reply is complete', async () => {
+  let payload!: Record<string, unknown>
+  const text = 'Partirei dai log del servizio. Poi isolerei un caso riproducibile. Infine sistemerei.'
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { payload = JSON.parse(String(init.body)); return sse(JSON.stringify({ action: 'speak', transcript: decision.transcript, text })) })
+  const events: unknown[] = []
+  const result = await generateLiveTurn(request, { apiKey: 'test', onText: (event) => events.push(event) })
+  expect(payload.stream).toBe(true)
+  expect(events).toEqual([{ transcript: decision.transcript }, { segment: 'Partirei dai log del servizio.' }, { segment: 'Poi isolerei un caso riproducibile.' }, { segment: 'Infine sistemerei.' }])
+  expect(result).toMatchObject({ action: 'speak', transcript: decision.transcript, text, costUsd: 0.002 })
+  expect(result.qwenSteps).toEqual([expect.objectContaining({ kind: 'decision', costLookupMs: 0 })])
+})
+
+it('stops at the last valid sentence instead of repairing words already spoken', async () => {
+  const fetcher = vi.fn(async () => sse(JSON.stringify({ action: 'speak', transcript: decision.transcript, text: 'Lavoro nello sviluppo web da anni. Però sono un modello linguistico, quindi non ho esperienze personali.' })))
+  vi.stubGlobal('fetch', fetcher)
+  const events: unknown[] = []
+  const result = await generateLiveTurn(request, { apiKey: 'test', onText: (event) => events.push(event) })
+  expect(events).toEqual([{ transcript: decision.transcript }, { segment: 'Lavoro nello sviluppo web da anni.' }])
+  expect(result).toMatchObject({ action: 'speak', text: 'Lavoro nello sviluppo web da anni.', reason: expect.stringContaining('controlli') })
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+it('repairs as before when the very first sentence fails the identity check', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(sse(JSON.stringify({ action: 'speak', transcript: decision.transcript, text: 'As an AI, I cannot have personal experiences. Comunque.' })))
+    .mockResolvedValueOnce(sse(JSON.stringify({ action: 'speak', text: decision.text })))
+  vi.stubGlobal('fetch', fetcher)
+  const events: unknown[] = []
+  const result = await generateLiveTurn(request, { apiKey: 'test', onText: (event) => events.push(event) })
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  expect(events).toEqual([{ transcript: decision.transcript }, { segment: decision.text }])
+  expect(result).toMatchObject({ action: 'speak', text: decision.text, repairAttempted: true })
+})
+
+it('keeps the spoken prefix when the provider fails mid-stream', async () => {
+  const head = 'data: ' + JSON.stringify({ choices: [{ delta: { content: JSON.stringify({ action: 'speak', transcript: decision.transcript, text: 'Partirei dai log del servizio. Poi' }).slice(0, -2) } }] }) + '\n\n'
+  const tail = 'data: ' + JSON.stringify({ error: { message: 'upstream' }, choices: [{ delta: { content: '' }, finish_reason: 'error' }] }) + '\n\ndata: [DONE]\n\n'
+  vi.stubGlobal('fetch', async () => new Response(head + tail, { headers: { 'Content-Type': 'text/event-stream' } }))
+  const result = await generateLiveTurn(request, { apiKey: 'test', onText: () => undefined })
+  expect(result).toMatchObject({ action: 'speak', text: 'Partirei dai log del servizio.', reason: expect.stringContaining('interrotta') })
+})

@@ -93,6 +93,30 @@ verificano il calcolo e il flusso, non le prestazioni del cloud.
 
 Regressioni del comando: `npm run test:live-timings` (Node nativo, WSL o Windows).
 
+## Risposta in streaming del 2026-10-22
+
+Qwen ora risponde in streaming (`stream: true`). Lo stesso JSON `action`,
+`transcript`, `text` viene letto mentre arriva: appena `action` è `speak` e la
+trascrizione è completa, la domanda compare nella cronologia e ogni frase
+completa di `text` passa i controlli di identità e lingua sul testo accumulato
+prima di essere inviata alla voce. NEB inizia a parlare alla prima frase
+(almeno 20 caratteri, oppure una pausa dopo 160 caratteri senza punto) mentre
+Qwen scrive il resto. Le frasi in coda vengono unite in un'unica sintesi, così la
+voce resta un solo flusso audio senza ricreare l'uscita per ogni frase.
+
+Una frase già inviata non viene ritirata. Se una frase successiva non supera i
+controlli, o il provider si interrompe, il turno termina con le sole frasi già
+pronunciate e senza correzione, che le ripeterebbe. Se già la prima frase non
+supera i controlli non parte nulla e la correzione resta quella descritta sotto.
+L'ultimo blocco SSE contiene il costo, quindi lo streaming non richiede il
+recupero separato dei costi.
+
+Sono state tolte anche la guardia fissa di 300 ms prima della voce e, in
+streaming, la fase **Risposta pronta**: il controllo che l'interlocutore non
+abbia ripreso a parlare resta all'avvio della riproduzione. Con lo streaming
+**Qwen · ultima richiesta** misura il tempo fino alla prima frase, non fino alla
+risposta completa; il log contiene l'evento `stream-start`.
+
 ## Ottimizzazione Qwen del 2026-10-07
 
 Il riferimento reale fornito dall'utente contiene cinque risposte: mediana totale
@@ -106,7 +130,8 @@ Non richiede più la generazione della motivazione interna `reason`, che nel log
 reale era spesso lunga. Il campo necessario al contratto locale viene completato
 dal sistema; eventuali motivazioni ancora restituite sono accettate come prima.
 Questo riduce l'output richiesto, senza abbassare i limiti del testo pronunciato,
-rimuovere i controlli sulla domanda o anticipare voce da JSON incompleto.
+rimuovere i controlli sulla domanda o anticipare voce da JSON incompleto
+(l'anticipo frase per frase è arrivato il 2026-10-22, vedi sopra).
 
 Ogni evento `decision` o `discarded` può ora includere `qwenSteps`:
 

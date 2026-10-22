@@ -1,11 +1,13 @@
 import type { DesktopApi, SynthesisRequest, StreamedAudioResult } from '../../../shared/contracts'
 import type { AudioEngine } from '../audio/AudioEngine'
 
+/** Plays one request, or consecutive requests of one reply as a single uninterrupted stream. */
 export async function streamS2SSpeech(
   api: Pick<DesktopApi, 'synthesizeStream' | 'stopGeneration'>,
   engine: Pick<AudioEngine, 'beginStream' | 'appendPcm' | 'finishStream' | 'onEnded' | 'stop' | 'onStarted' | 'onError'>,
-  request: SynthesisRequest, deviceId: string, signal: AbortSignal, onStarted: () => boolean, options: { drainOnError?: boolean; onFirstChunk?: () => void; onGenerated?: (result: StreamedAudioResult) => void } = {}
+  request: SynthesisRequest | AsyncIterable<SynthesisRequest>, deviceId: string, signal: AbortSignal, onStarted: () => boolean, options: { drainOnError?: boolean; onFirstChunk?: () => void; onGenerated?: (result: StreamedAudioResult) => void } = {}
 ): Promise<void> {
+  const requests: AsyncIterable<SynthesisRequest> | SynthesisRequest[] = Symbol.asyncIterator in request ? request : [request]
   signal.throwIfAborted()
   let generating = false, cancelled = false
   const cancelGeneration = (): void => {
@@ -32,24 +34,27 @@ export async function streamS2SSpeech(
     }
     engine.onStarted?.(start)
     let chunkError: unknown = null
-    generating = true
-    try { const result = await api.synthesizeStream(request, (pcm) => {
-      if (signal.aborted || chunkError) return
-      try {
-        if (first && !engine.onStarted && !start()) throw new Error('Outlier ha ripreso a parlare: audio annullato.')
-        engine.appendPcm(pcm)
-        if (!receivedAudio) options.onFirstChunk?.()
-        receivedAudio = true
-      } catch (error) { chunkError = error; engine.stop(); cancelGeneration() }
-    }); if (!signal.aborted && !chunkError) options.onGenerated?.(result) } catch (error) {
-      // Live preserves queued speech on a provider failure. Explicit Stop always cancels immediately.
-      if (options.drainOnError && receivedAudio && !chunkError && !signal.aborted) {
-        engine.finishStream(); await playback
+    for await (const next of requests) {
+      signal.throwIfAborted()
+      generating = true
+      try { const result = await api.synthesizeStream(next, (pcm) => {
+        if (signal.aborted || chunkError) return
+        try {
+          if (first && !engine.onStarted && !start()) throw new Error('Outlier ha ripreso a parlare: audio annullato.')
+          engine.appendPcm(pcm)
+          if (!receivedAudio) options.onFirstChunk?.()
+          receivedAudio = true
+        } catch (error) { chunkError = error; engine.stop(); cancelGeneration() }
+      }); if (!signal.aborted && !chunkError) options.onGenerated?.(result) } catch (error) {
+        // Live preserves queued speech on a provider failure. Explicit Stop always cancels immediately.
+        if (options.drainOnError && receivedAudio && !chunkError && !signal.aborted) {
+          engine.finishStream(); await playback
+        }
+        throw error
       }
-      throw error
+      signal.throwIfAborted()
+      if (chunkError) throw chunkError
     }
-    signal.throwIfAborted()
-    if (chunkError) throw chunkError
     engine.finishStream()
     await playback
   }
