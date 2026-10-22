@@ -56,10 +56,14 @@ it('reassociates a replaced textarea with a new document identity', () => {
   expect(p.send({ action: 'snapshot', documentId: 'document-1', url: 'http://localhost/demo' })).toHaveProperty('error')
   expect(p.send({ action: 'associate' })).toMatchObject({ value: '', url: 'http://localhost/demo' })
 })
-it('invalidates an associated audio destination when its field is replaced without arming typing', () => {
+it('keeps an audio association when its field is replaced, but stops armed typing', () => {
   const p = page(); p.send({ action: 'associate' })
   p.replace(); p.mutate()
-  expect(p.invalidations).toContainEqual({ kind: 'invalidated', reason: 'destination', documentId: 'document-2', url: 'http://localhost/demo' })
+  expect(p.invalidations).toEqual([])
+  const armed = page()
+  armed.send({ action: 'prepare', expected: '', documentId: 'document-1', url: 'http://localhost/demo' })
+  armed.replace(); armed.mutate()
+  expect(armed.invalidations).toContainEqual({ kind: 'invalidated', reason: 'field', documentId: 'document-1', url: 'http://localhost/demo' })
 })
 it('associates a meeting page without a Rationale and keeps its audio connection alive', () => {
   const p = page(0, 'https://meet.example.test/interview')
@@ -71,18 +75,23 @@ it('associates a meeting page without a Rationale and keeps its audio connection
   }
   expect(p.field.value).toBe('')
 })
-it('invalidates a generic association on URL changes even without a Rationale', () => {
+it('keeps an audio association across same-document URL changes and blur', () => {
   const p = page(0, 'https://meet.example.test/interview')
   p.send({ action: 'associate' })
   p.event('blur')
-  expect(p.invalidations).toEqual([])
-  p.location.href = 'https://meet.example.test/another-room'
-  p.mutate()
-  expect(p.invalidations).toContainEqual({ kind: 'invalidated', reason: 'destination', documentId: 'document-2', url: 'https://meet.example.test/interview' })
+  p.location.href = 'https://meet.example.test/interview?tab=chat'
+  p.mutate(); p.tick(); p.event('popstate'); p.event('hashchange')
+  expect(p.invalidations.filter((m) => (m as { kind: string }).kind === 'invalidated')).toEqual([])
+  expect(p.send({ action: 'identity' })).toEqual({ documentId: 'document-2' })
 })
-it('invalidates unarmed association on navigation but allows background audio on blur', () => {
-  const p = page(); p.send({ action: 'associate' }); p.event('blur')
-  expect(p.invalidations).toEqual([])
+it('reports leaving the document as navigation once', () => {
+  const p = page(); p.send({ action: 'associate' })
+  p.event('pagehide'); p.event('pagehide')
+  expect(p.invalidations).toEqual([{ kind: 'invalidated', reason: 'navigation', documentId: 'document-2', url: 'http://localhost/demo' }])
+})
+it('stops armed typing when the URL changes', () => {
+  const p = page()
+  p.send({ action: 'prepare', expected: '', documentId: 'document-1', url: 'http://localhost/demo' })
   p.event('popstate')
-  expect(p.invalidations).toHaveLength(1)
+  expect(p.invalidations).toEqual([{ kind: 'invalidated', reason: 'url', documentId: 'document-1', url: 'http://localhost/demo' }])
 })

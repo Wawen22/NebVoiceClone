@@ -22,6 +22,12 @@ function stopCapture(message = 'Ascolto fermato.') {
   postNative({ kind: 's2sAudio', state: 'stopped', captureId: previous.id, target: previous.target, message })
   void chrome.runtime.sendMessage({ destination: 'offscreen', action: 'audio-stop', captureId: previous.id }).catch(() => undefined)
 }
+function detach(reason, message) {
+  stopCapture(message)
+  postNative({ kind: 'invalidated', reason })
+  target = null
+  finishAssociation(message + ' Collega nuovamente questa scheda.')
+}
 function connect() {
   if (port) return port
   const connection = chrome.runtime.connectNative('com.nebvoice.outlier')
@@ -112,7 +118,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         const check = () => { if (capture !== operation || target !== selected) throw new Error('Ascolto annullato o destinazione cambiata.') }
         const tabs = await chrome.tabs.query({ active: true, currentWindow: true })
         check()
-        if (tabs[0]?.id !== target.tabId || tabs[0]?.url !== target.url) throw new Error('Apri la scheda associata prima di avviare l’ascolto.')
+        if (tabs[0]?.id !== target.tabId) throw new Error('Apri la scheda associata prima di avviare l’ascolto.')
         const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })
         check()
         if (!contexts.length) await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['USER_MEDIA'], justification: 'Ascoltare l’audio della scheda associata per NEB Live o S2S.' })
@@ -133,9 +139,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   }
   if (message.kind === 'invalidated' && sender.tab?.id === target?.tabId) {
     if (message.documentId && message.documentId !== target.documentId) return
-    if (message.reason !== 'focus') stopCapture('Destinazione cambiata.')
-    postNative({ kind: 'invalidated', reason: message.reason === 'focus' ? 'focus' : 'destination' })
-    if (message.reason !== 'focus') { target = null; finishAssociation('La pagina è cambiata. Collega nuovamente questa scheda.') }
+    // URL and field changes only stop typing; the audio capture still belongs to this document.
+    if (['focus', 'url', 'field'].includes(message.reason)) postNative({ kind: 'invalidated', reason: message.reason })
+    else detach('navigation', 'Scheda ricaricata o pagina cambiata.')
     return
   }
   if (message.kind !== 'associate' || sender.tab || sender.url !== chrome.runtime.getURL('popup.html')) return
@@ -170,5 +176,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   })()
   return true
 })
-chrome.tabs.onRemoved.addListener((id) => { if (id === target?.tabId) { stopCapture('Scheda chiusa.'); postNative({ kind: 'invalidated' }); target = null; finishAssociation('Scheda chiusa.') } })
-chrome.tabs.onUpdated.addListener((id, change) => { if (id === target?.tabId && (change.status === 'loading' || (change.url && change.url !== target.url))) { stopCapture('Navigazione della scheda.'); postNative({ kind: 'invalidated' }); target = null; finishAssociation('La pagina è cambiata. Collega nuovamente questa scheda.') } })
+chrome.tabs.onRemoved.addListener((id) => { if (id === target?.tabId) detach('closed', 'Scheda chiusa.') })
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (id !== target?.tabId || !(change.status || change.url)) return
+  // Single-page apps change the URL without a new document; only a missing or different document detaches.
+  const expected = target
+  void chrome.tabs.sendMessage(id, { action: 'identity' }, { frameId: 0 })
+    .then((reply) => reply?.documentId === expected.documentId, () => false)
+    .then((same) => { if (!same && target === expected) detach('navigation', 'Scheda ricaricata o pagina cambiata.') })
+})

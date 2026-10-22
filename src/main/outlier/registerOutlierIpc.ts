@@ -8,6 +8,7 @@ import { ProjectStore } from './projectStore'
 import { NativeBridge } from './bridge'
 import { InsertionController } from './insertionController'
 import { AudioCaptureRelay } from './audioCapture'
+import { audioDetachMessage } from './invalidation'
 import { insertionLocked, parseInsertionRequest, type OutlierSetup } from '../../shared/outlier'
 
 const execute = promisify(execFile)
@@ -26,7 +27,8 @@ export function registerOutlierIpc(getWebContents: () => WebContents | undefined
     if (audio.status.state === 'active') audio.disconnect('Scheda associata nuovamente: riavvia l’ascolto.')
     controller.associate(target)
   }, () => { audio.disconnect('Collegamento browser interrotto.'); controller.disconnect() }, (message, reason) => {
-    if (reason !== 'focus') audio.disconnect('Scheda o destinazione cambiata.')
+    const detached = audioDetachMessage(reason)
+    if (detached) audio.disconnect(detached)
     controller.invalidate(message, reason)
   }, (packet) => audio.receive(packet, controller.status.target))
   const controller = new InsertionController(bridge, supported, (status) => {

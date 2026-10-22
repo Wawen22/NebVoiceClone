@@ -4,6 +4,7 @@ import { expect, it } from 'vitest'
 
 function worker(captureStream: () => Promise<string> = async () => 'stream-1') {
   let listener: any, nativeListener: any, updated: any, disconnected: any
+  let documentAlive = true
   const posted: any[] = [], runtimeMessages: any[] = []
   const target = { tabId: 1, windowId: 2, documentId: 'doc', url: 'https://example.test/s2s', title: 'S2S' }
   const chrome = {
@@ -21,7 +22,10 @@ function worker(captureStream: () => Promise<string> = async () => 'stream-1') {
     scripting: { executeScript: async () => undefined },
     tabs: { query: async () => [{ id: 1, windowId: 2, url: target.url, title: 'S2S' }],
       get: async () => ({ id: 1, windowId: 2, url: target.url, active: true }),
-      sendMessage: async () => ({ documentId: 'doc', url: target.url }),
+      sendMessage: async (_id: number, m: { action?: string }) => {
+        if (m.action === 'identity' && !documentAlive) throw new Error('Receiving end does not exist.')
+        return { documentId: 'doc', url: target.url }
+      },
       onRemoved: { addListener: () => undefined }, onUpdated: { addListener: (fn: any) => updated = fn } },
     windows: { get: async () => ({ focused: false }) }
   }
@@ -29,8 +33,14 @@ function worker(captureStream: () => Promise<string> = async () => 'stream-1') {
   const message = (value: any, sender = { url: 'chrome-extension://test/popup.html' }): Promise<any> => new Promise((resolve) => {
     if (listener(value, sender, resolve) !== true) resolve(undefined)
   })
-  return { message, posted, runtimeMessages, target, native: (m: any) => nativeListener(m), navigate: () => updated(1, { status: 'loading' }), disconnect: () => disconnected() }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+  return {
+    message, posted, runtimeMessages, target, native: (m: any) => nativeListener(m), disconnect: () => disconnected(),
+    navigate: async () => { documentAlive = false; updated(1, { status: 'loading' }); await settle() },
+    changeUrl: async () => { updated(1, { status: 'loading', url: target.url + '?tab=chat' }); await settle() }
+  }
 }
+const offscreen = { url: 'chrome-extension://test/offscreen.html' }
 
 it('starts capture only from the extension popup and forwards only the offscreen source', async () => {
   const w = worker()
@@ -65,10 +75,23 @@ it('allows NEB to stop audio without bringing Edge to the foreground', async () 
 it('stops capture on navigation and ignores late audio from the obsolete document', async () => {
   const w = worker()
   await w.message({ kind: 'associate' }); await w.message({ kind: 'audio-start' })
-  w.navigate()
-  await w.message({ kind: 'audio-frame', captureId: 'capture-1', state: 'pcm', pcm: 'old', sequence: 0 }, { url: 'chrome-extension://test/offscreen.html' })
+  await w.navigate()
+  await w.message({ kind: 'audio-frame', captureId: 'capture-1', state: 'pcm', pcm: 'old', sequence: 0 }, offscreen)
   expect(w.runtimeMessages.at(-1).action).toBe('audio-stop')
   expect(w.posted.filter((m) => m.kind === 's2sAudio' && m.state === 'pcm')).toHaveLength(0)
+  expect(w.posted).toContainEqual({ kind: 'invalidated', reason: 'navigation' })
+})
+
+it('keeps capturing when a single-page app changes the URL of the same document', async () => {
+  const w = worker()
+  await w.message({ kind: 'associate' }); await w.message({ kind: 'audio-start' })
+  await w.changeUrl()
+  const page = { url: w.target.url, tab: { id: 1 } }
+  await w.message({ kind: 'invalidated', reason: 'url', documentId: 'doc' }, page)
+  await w.message({ kind: 'audio-frame', captureId: 'capture-1', state: 'pcm', pcm: 'frame', sequence: 0 }, offscreen)
+  expect(w.posted.filter((m) => m.kind === 's2sAudio' && m.state === 'pcm')).toHaveLength(1)
+  expect(w.posted).toContainEqual({ kind: 'invalidated', reason: 'url' })
+  expect(w.runtimeMessages.some((m) => m.action === 'audio-stop')).toBe(false)
 })
 it('does not start a capture after Stop while the stream ID is still being obtained', async () => {
   let resolve!: (id: string) => void

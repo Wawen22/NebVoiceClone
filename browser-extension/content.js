@@ -6,9 +6,12 @@
   let field = null
   let armed = false
   let associated = false
+  // focus, url and field only matter while typing is armed; audio keeps listening in the same document.
   const invalidate = (reason = 'destination') => {
-    if (reason === 'focus' ? armed : armed || associated) {
-      if (reason !== 'focus') { armed = false; associated = false }
+    const insertionOnly = ['focus', 'url', 'field'].includes(reason)
+    if (insertionOnly ? armed : armed || associated) {
+      if (reason !== 'focus') armed = false
+      if (!insertionOnly) associated = false
       chrome.runtime.sendMessage({ kind: 'invalidated', reason, documentId, url }).catch(() => undefined)
     }
   }
@@ -53,25 +56,28 @@
     return { documentId, url, value: field.value, focused: document.hasFocus() && document.activeElement === field && document.visibilityState === 'visible', selectionStart: field.selectionStart, selectionEnd: field.selectionEnd }
   }
   chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+    // Lets the background tell a same-document URL change from a reload: a new document has no content script.
+    if (message.action === 'identity') { reply({ documentId }); return }
     if (!['associate', 'inspect', 'prepare', 'snapshot'].includes(message.action)) return
     try { reply(snapshot(message)) } catch (error) { reply({ error: error.message }) }
   })
   document.addEventListener('focusout', () => { if (document.activeElement !== field) invalidate('focus') })
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') invalidate('focus') })
   addEventListener('blur', () => invalidate('focus'))
-  addEventListener('pagehide', () => invalidate())
-  addEventListener('popstate', () => invalidate())
-  addEventListener('hashchange', () => invalidate())
+  addEventListener('pagehide', () => invalidate('navigation'))
+  addEventListener('popstate', () => invalidate('url'))
+  addEventListener('hashchange', () => invalidate('url'))
   new MutationObserver(() => {
-    if ((armed || associated) && location.href !== url) { invalidate('destination'); return }
-    if (field && (armed || associated)) {
+    if (!armed) return
+    if (location.href !== url) { invalidate('url'); return }
+    if (field) {
       const candidates = document.querySelectorAll('textarea[data-track="comment:notes"]')
-      if (!field.isConnected || candidates.length !== 1 || candidates[0] !== field) invalidate('destination')
+      if (!field.isConnected || candidates.length !== 1 || candidates[0] !== field) invalidate('field')
     }
   }).observe(document, { childList: true, subtree: true })
   if (typeof setInterval === 'function') {
     setInterval(() => {
-      if ((armed || associated) && location.href !== url) invalidate('destination')
+      if (armed && location.href !== url) invalidate('url')
       if (associated) {
         chrome.runtime.sendMessage({ kind: 'heartbeat' }).catch(() => undefined)
       }

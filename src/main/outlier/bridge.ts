@@ -2,6 +2,7 @@ import { createServer, type Server, type Socket } from 'node:net'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { object, parseTarget, type BrowserTarget } from '../../shared/outlier'
 import type { InsertionDriver } from './insertionController'
+import { insertionInvalidationMessage, parseInvalidationReason, type InvalidationReason } from './invalidation'
 
 const MAX_FRAME = 1024 * 1024
 export function encodeFrame(value: unknown): Buffer {
@@ -37,7 +38,7 @@ export class NativeBridge implements InsertionDriver {
   constructor(
     private readonly associated: (target: BrowserTarget) => void,
     private readonly disconnected: () => void,
-    private readonly invalidated: (message: string, reason: string) => void,
+    private readonly invalidated: (message: string, reason: InvalidationReason) => void,
     private readonly audio: (message: unknown) => void = () => undefined
   ) {}
   setExtensionId(id: string): void {
@@ -70,7 +71,10 @@ export class NativeBridge implements InsertionDriver {
               }
             }
             else if (message.kind === 's2sAudio') this.audio(message)
-            else if (message.kind === 'invalidated') this.invalidated('Scheda, focus o campo cambiato. Verifica il testo parziale.', message.reason === 'focus' ? 'focus' : 'destination')
+            else if (message.kind === 'invalidated') {
+              const reason = parseInvalidationReason(message.reason)
+              this.invalidated(insertionInvalidationMessage(reason), reason)
+            }
             else if (message.kind === 'reply' && typeof message.requestId === 'string') {
               const pending = this.pending.get(message.requestId)
               if (pending) {

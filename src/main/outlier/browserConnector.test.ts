@@ -23,7 +23,13 @@ function connector() {
       getContexts: async () => [{ contextType: 'OFFSCREEN_DOCUMENT' }],
       sendMessage: vi.fn(async () => ({ ok: true }))
     },
-    tabs: { query: async () => [tab], sendMessage: async () => ({ documentId: 'document-1', url: tab.url }), onRemoved: event<(id: number) => void>(), onUpdated },
+    tabs: { query: async () => [tab],
+      // Identity checks model a reloaded tab, whose new document has no content script.
+      sendMessage: async (_id: number, message: { action: string }) => {
+        if (message.action === 'identity') throw new Error('Receiving end does not exist.')
+        return { documentId: 'document-1', url: tab.url }
+      },
+      onRemoved: event<(id: number) => void>(), onUpdated },
     scripting: { executeScript: async () => undefined },
     tabCapture: { getMediaStreamId: vi.fn(async () => 'stream-id') }
   }
@@ -93,7 +99,7 @@ it('rejects confirmation for another destination and stops a pending association
   browser.postMessage.mockClear()
   const again = await browser.associate()
   browser.onUpdated.emit(1, { status: 'loading' })
-  expect(await again.reply).toMatchObject({ error: expect.stringContaining('pagina è cambiata') })
+  expect(await again.reply).toMatchObject({ error: expect.stringContaining('Scheda ricaricata o pagina cambiata') })
   await browser.confirm(again.packet)
   expect(await browser.send('audio-status')).toMatchObject({ connected: false })
 })
