@@ -1,6 +1,6 @@
 (() => {
-  if (globalThis.__nebOutlierLoaded) return
-  globalThis.__nebOutlierLoaded = true
+  if (globalThis.__nebConnectorLoaded) return
+  globalThis.__nebConnectorLoaded = true
   let documentId = crypto.randomUUID()
   let url = location.href
   let field = null
@@ -30,11 +30,11 @@
       return { documentId, url, value: field?.value, focused: false }
     }
     const candidates = document.querySelectorAll('textarea[data-track="comment:notes"]')
-    if (candidates.length !== 1) throw new Error('Serve esattamente un campo Rationale nel documento principale.')
+    if (candidates.length !== 1) throw new Error('Serve esattamente un campo di testo nel documento principale.')
     const candidate = candidates[0]
-    if (field && field !== candidate) throw new Error('Il campo Rationale è stato sostituito. Collega di nuovo la scheda.')
+    if (field && field !== candidate) throw new Error('Il campo di testo è stato sostituito. Collega di nuovo la scheda.')
     field = candidate
-    if (field.disabled || field.readOnly || !field.isConnected || field.getClientRects().length === 0) throw new Error('Il Rationale non è disponibile o modificabile.')
+    if (field.disabled || field.readOnly || !field.isConnected || field.getClientRects().length === 0) throw new Error('Il campo di testo non è disponibile o modificabile.')
     if (location.href !== url || (message.documentId && message.documentId !== documentId) || (message.url && message.url !== url)) throw new Error('Il documento è cambiato. Collega di nuovo la scheda.')
     function autoScroll() {
       try {

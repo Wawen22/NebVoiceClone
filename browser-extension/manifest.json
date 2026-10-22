@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "NEB Browser Connector",
-  "version": "1.2.1",
-  "description": "Collega l’audio e i campi di testo di una scheda a NEB Voice Console.",
+  "version": "1.2.2",
+  "description": "Collega l’audio di una scheda del browser all’app NEB sul tuo computer.",
   "permissions": ["activeTab", "scripting", "nativeMessaging", "tabCapture", "offscreen"],
   "background": { "service_worker": "background.js" },
   "action": { "default_title": "Collega questa scheda a NEB", "default_popup": "popup.html" }

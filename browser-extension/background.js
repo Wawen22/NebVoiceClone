@@ -121,7 +121,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         if (tabs[0]?.id !== target.tabId) throw new Error('Apri la scheda associata prima di avviare l’ascolto.')
         const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })
         check()
-        if (!contexts.length) await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['USER_MEDIA'], justification: 'Ascoltare l’audio della scheda associata per NEB Live o S2S.' })
+        if (!contexts.length) await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['USER_MEDIA'], justification: 'Ascoltare l’audio della scheda associata per NEB.' })
         check()
         const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: selected.tabId })
         check()
@@ -151,7 +151,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     try {
       const tabs = await chrome.tabs.query({ active: true, currentWindow: true })
       const tab = tabs[0]
-      if (!tab?.id || !/^(https?:\/\/|file:\/\/)/.test(tab.url || '')) throw new Error('Apri una pagina web HTTP(S), una task S2S o la demo locale.')
+      if (!tab?.id || !/^(https?:\/\/|file:\/\/)/.test(tab.url || '')) throw new Error('Apri una pagina web HTTP(S) o un file locale.')
       await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ['content.js'] })
       const snapshot = await chrome.tabs.sendMessage(tab.id, { action: 'associate' }, { frameId: 0 })
       if (snapshot.error) throw new Error(snapshot.error)
