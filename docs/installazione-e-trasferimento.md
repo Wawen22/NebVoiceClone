@@ -1,10 +1,16 @@
-# Installazione e trasferimento — NEB Voice Console 0.3.6
+# Installazione e trasferimento — NEB Voice Console 0.3.7
 
 ## Installazione su Windows
 
-Esegui `NEB-Voice-Console-Setup-0.3.6.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
+Esegui `NEB-Voice-Console-Setup-0.3.7.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
 
 L'installer non contiene chiavi API, registrazioni personali o impostazioni. Non è firmato con un certificato di distribuzione; Windows può mostrare un avviso di autore sconosciuto.
+
+## Aggiornare da una versione precedente
+
+Chiudi NEB ed esegui il nuovo installer: impostazioni, chiavi e voci in `%APPDATA%\neb-voice-console` restano. La 0.3.7 aggiorna anche l'estensione del browser: dopo l'installazione apri `edge://extensions` o `chrome://extensions` e premi **Ricarica** sull'estensione NEB. Se l'estensione è caricata da un'altra cartella, caricala da `resources\browser-extension` dell'installazione e salva di nuovo il suo ID in NEB Live.
+
+Novità della 0.3.7: **Ctrl+Alt+L** avvia, mette in pausa o riprende NEB Live in modalità Libera anche con NEB in secondo piano; l'ascolto della scheda resta attivo quando torni sul browser e si stacca solo se la scheda viene chiusa o ricaricata; NEB Live inizia a parlare dalla prima frase della risposta.
 
 ## Esporta i tuoi dati dal PC attuale
 
