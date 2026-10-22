@@ -1,6 +1,9 @@
 import type { AudioEngine } from '../audio/AudioEngine'
 import type { AvatarSession } from './session'
 
+/** Longest speech the avatar accepts in one turn; local playback has no such limit. */
+export const AVATAR_MAX_SECONDS = 180
+
 export class AvatarAudioEngine implements AudioEngine {
   private avatarMode = false
   private avatarStopped = true
@@ -34,7 +37,8 @@ export class AvatarAudioEngine implements AudioEngine {
   }
 
   appendPcm(pcm: Uint8Array): void {
-    if (!(pcm instanceof Uint8Array) || pcm.length % 2 || this.bytes + pcm.length > 48_000 * 180) throw new Error('Audio non valido o troppo lungo.')
+    if (!(pcm instanceof Uint8Array) || pcm.length % 2) throw new Error('Audio non valido.')
+    if (this.avatarMode && this.bytes + pcm.length > 48_000 * AVATAR_MAX_SECONDS) throw new Error(`Con l’avatar una pronuncia può durare al massimo ${AVATAR_MAX_SECONDS / 60} minuti. Dividi il testo o disattiva l’avatar.`)
     if (this.retainRecording) this.chunks.push(Uint8Array.from(pcm))
     const first = this.bytes === 0; this.bytes += pcm.length
     if (this.avatarMode) this.avatar.append(pcm)

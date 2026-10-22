@@ -39,3 +39,15 @@ it('delegates to the existing audio engine when avatar is disabled', async () =>
   await engine.beginStream('cable'); engine.appendPcm(new Uint8Array(48000)); expect(engine.finishStream()).toBe(1)
   expect(local.beginStream).toHaveBeenCalledWith('cable'); expect(local.appendPcm).toHaveBeenCalledOnce()
 })
+it('limits one utterance only while the avatar is speaking it', async () => {
+  const minute = new Uint8Array(48000 * 60)
+  const localSession = new AvatarSession(async () => { throw new Error('Must not call Simli') }, vi.fn())
+  const local = { beginStream: vi.fn(async () => {}), appendPcm: vi.fn(), finishStream: () => 240, stop() {}, onEnded() {} } as unknown as AudioEngine
+  const plain = new AvatarAudioEngine(local, localSession, false)
+  await plain.beginStream('cable'); for (let i = 0; i < 4; i++) plain.appendPcm(minute)
+  expect(local.appendPcm).toHaveBeenCalledTimes(4)
+  const avatar = { enabled: true, faceId: 'face', begin: vi.fn(async () => {}), append: vi.fn(), cancelTurn: vi.fn(), disconnect: vi.fn(), setVolume() {} } as unknown as AvatarSession
+  const limited = new AvatarAudioEngine(local, avatar, false, true)
+  await limited.beginStream('cable'); for (let i = 0; i < 3; i++) limited.appendPcm(minute)
+  expect(() => limited.appendPcm(new Uint8Array(2))).toThrow('al massimo 3 minuti')
+})

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BrowserAudioEngine, type AudioOutput } from './audio/AudioEngine'
 import { AvatarSession } from './avatar/session'
 import { createAvatarClient } from './avatar/sdk'
-import { AvatarAudioEngine } from './avatar/AvatarAudioEngine'
+import { AVATAR_MAX_SECONDS, AvatarAudioEngine } from './avatar/AvatarAudioEngine'
 import { AvatarPanel } from './avatar/AvatarPanel'
 import { ConsoleView, ConversationView, type Metrics } from './ConsoleViews'
 import { ReadyLinesPanel } from './ReadyLinesPanel'
@@ -12,13 +12,14 @@ import { useLiveConversation } from './live/useLiveConversation'
 import { LivePage } from './live/LivePage'
 import { localSimulationOutputs } from './s2s/simulation'
 import { importReadyLines } from './scriptImport'
+import { estimateSpeechSeconds, speechParts } from './speechParts'
 import { DiagnosticsPage, SettingsPage } from './SecondaryViews'
 import { Icon } from './Icons'
 import { PanelLeftClose, PanelLeftOpen, Layers, Radio } from 'lucide-react'
 import { OutlierPage } from './outlier/OutlierPage'
 import { useOutlierWorkspace } from './outlier/useOutlierWorkspace'
 import { SetupGuide } from './SetupGuide'
-import { DEFAULT_SETTINGS, type AppInfo, type AppSettings, type ConversationModeStatus, type GeminiKeySource, type GeminiKeyStatus, type ProviderStatus, type SaveGeminiKeyRequest } from '../../shared/contracts'
+import { DEFAULT_SETTINGS, type AppInfo, type AppSettings, type ConversationModeStatus, type GeminiKeySource, type GeminiKeyStatus, type ProviderStatus, type SaveGeminiKeyRequest, type StreamedAudioResult } from '../../shared/contracts'
 import { routingStatus } from './conversationMode'
 import { geminiKeyLabel } from '../../shared/geminiKeyLabels'
 import { buildSpeechRequest } from '../../shared/speechRequest'
@@ -413,6 +414,11 @@ export function App(): React.JSX.Element {
       setError('Nessuna uscita audio disponibile. Apri l’app Windows nativa prima di generare la voce.')
       return
     }
+    // Refuse up front rather than stopping the avatar mid-sentence at its turn limit.
+    if (avatar.enabled && estimateSpeechSeconds(text) > AVATAR_MAX_SECONDS) {
+      setError(`Con l’avatar una pronuncia può durare al massimo ${AVATAR_MAX_SECONDS / 60} minuti: questo testo ne richiede circa ${estimateSpeechSeconds(text)} secondi. Dividilo in più parti o disattiva l’avatar.`)
+      return
+    }
     playbackReadyLine.current = null
     const current = ++requestId.current
     const started = performance.now()
@@ -433,22 +439,31 @@ export function App(): React.JSX.Element {
     try {
       await audio.current.beginStream(settings.outputDeviceId)
       if (current !== requestId.current) return
-      const result = await window.neb.synthesizeStream(buildSpeechRequest(settings, text), (chunk) => {
-        if (current !== requestId.current || streamError) return
-        try {
-          audio.current.appendPcm(chunk)
-          if (firstChunkMs === null) {
-            firstChunkMs = Math.round(performance.now() - started)
-            setPlaying(true)
-            setStatus(`Audio su ${selectedOutputLabel(outputs, settings.outputDeviceId)} · generazione in corso…`)
+      // Long scripts are generated paragraph by paragraph into the same playback stream.
+      const parts = speechParts(text)
+      const result: StreamedAudioResult = { generationMs: 0, ttsEstimatedCostUsd: 0 }
+      for (const [index, part] of parts.entries()) {
+        const progress = parts.length > 1 ? ` (parte ${index + 1} di ${parts.length})` : ''
+        if (firstChunkMs !== null) setStatus(`Audio su ${selectedOutputLabel(outputs, settings.outputDeviceId)} · generazione in corso${progress}…`)
+        const partResult = await window.neb.synthesizeStream(buildSpeechRequest(settings, part), (chunk) => {
+          if (current !== requestId.current || streamError) return
+          try {
+            audio.current.appendPcm(chunk)
+            if (firstChunkMs === null) {
+              firstChunkMs = Math.round(performance.now() - started)
+              setPlaying(true)
+              setStatus(`Audio su ${selectedOutputLabel(outputs, settings.outputDeviceId)} · generazione in corso${progress}…`)
+            }
+          } catch (reason) {
+            streamError = reason
+            void window.neb.stopGeneration()
           }
-        } catch (reason) {
-          streamError = reason
-          void window.neb.stopGeneration()
-        }
-      })
-      if (current !== requestId.current) return
-      if (streamError) throw streamError
+        })
+        if (current !== requestId.current) return
+        if (streamError) throw streamError
+        result.generationMs += partResult.generationMs
+        result.ttsEstimatedCostUsd = typeof result.ttsEstimatedCostUsd === 'number' && typeof partResult.ttsEstimatedCostUsd === 'number' ? result.ttsEstimatedCostUsd + partResult.ttsEstimatedCostUsd : null
+      }
       const durationSeconds = audio.current.finishStream()
       generationInProgress.current = false
       setHasAudio(true)
@@ -572,7 +587,7 @@ export function App(): React.JSX.Element {
     playing: playing || automation.snapshot.phase === 'speaking', hasAudio,
     status: automation.locked ? automation.snapshot.message : status, error: automation.error || error, metrics, activeKeyName,
     readyLinesCount: readyLinesA.length + readyLinesB.length, onOpenReadyLines: () => live.locked ? setPage('live') : automation.locked ? setAutomationOpen(true) : setReadyOpen(true),
-    onScriptChange: setScript, onSpeak: speak, onStop: stop, onReplay: replay
+    onScriptChange: setScript, onSpeak: speak, onStop: stop, onReplay: replay, avatarEnabled: avatar.enabled
   }
   const readyPanel = readyOpen && (
     <ReadyLinesPanel

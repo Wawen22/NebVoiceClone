@@ -7,6 +7,8 @@ import { GEMINI_MODELS, GEMINI_PREBUILT_VOICES } from '../../shared/contracts'
 import { speechVoiceLabel } from '../../shared/speechRequest'
 import { MAX_SPEECH_STYLE_LENGTH, SPEECH_STYLES } from '../../shared/speechStyles'
 import { conversationShortcutLabel, type RoutingStatus } from './conversationMode'
+import { estimateSpeechSeconds } from './speechParts'
+import { AVATAR_MAX_SECONDS } from './avatar/AvatarAudioEngine'
 
 export type Metrics = { firstChunkMs: number; generationMs: number; durationSeconds: number; playbackMs?: number; modelId?: string; ttsEstimatedCostUsd?: number | null }
 
@@ -41,6 +43,8 @@ interface ConsoleProps {
   onLoadFile: (file: File | undefined) => void
   onPlayFile: () => void
   onOpenConversation: () => void
+  /** With the avatar on, one utterance is limited to AVATAR_MAX_SECONDS. */
+  avatarEnabled?: boolean
 }
 
 const testPhrase = 'Questa è una prova audio di NEB Voice Console.'
@@ -49,7 +53,8 @@ export function ConsoleView(props: ConsoleProps): React.JSX.Element {
   const { settings, activeKeyName, gemini, script, readyLinesCount, onOpenReadyLines, onScriptChange, scriptInput, outputs, routing, isLinux, virtualOutput, busy, playing, hasAudio, status, error, metrics, fileName, duration, onSpeak, onStop, onReplay, onUpdate, onPreviewVolume, onRefreshOutputs, onLoadFile, onPlayFile, onOpenConversation } = props
   const selectedVoice = speechVoiceLabel(settings)
   const selectedStyle = SPEECH_STYLES.find(style => style.id === settings.speechStyle) ?? SPEECH_STYLES[0]
-  const estimatedSeconds = script.trim() ? Math.max(1, Math.ceil(script.trim().split(/\s+/).length / 2.5)) : 0
+  const estimatedSeconds = estimateSpeechSeconds(script)
+  const overAvatarLimit = Boolean(props.avatarEnabled) && estimatedSeconds > AVATAR_MAX_SECONDS
   const virtualName = isLinux ? 'NEB Voice' : 'CABLE Input'
   const audioSettings = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
@@ -103,7 +108,7 @@ export function ConsoleView(props: ConsoleProps): React.JSX.Element {
     </details>
     {!routing.routed && <div className="console-routing-hint"><span className="status-dot amber" /><p>Controlla l’uscita audio prima di inviare la voce a Edge.</p></div>}
     <section className="editor-card console-composer" aria-labelledby="script-heading">
-      <div className="card-heading"><h3 id="script-heading">Il tuo messaggio</h3><span className="editor-meta">{script.length} caratteri{estimatedSeconds > 0 && ` · ~${estimatedSeconds} s`}</span></div>
+      <div className="card-heading"><h3 id="script-heading">Il tuo messaggio</h3><span className="editor-meta">{script.length} caratteri{estimatedSeconds > 0 && ` · ~${estimatedSeconds} s`}{overAvatarLimit && <strong className="editor-meta-warning"> · oltre il limite avatar di {AVATAR_MAX_SECONDS / 60} minuti</strong>}</span></div>
       <textarea ref={scriptInput} aria-label="Testo da pronunciare" value={script} onChange={(event) => onScriptChange(event.target.value)} placeholder="Scrivi o incolla le parole da pronunciare…" />
       <div className="console-composer-footer"><ActionButtons busy={busy} ready={gemini.ready} hasAudio={hasAudio} hasScript={Boolean(script.trim())} onSpeak={() => onSpeak()} onStop={onStop} onReplay={onReplay} /><StatusNotice error={error} status={status} playing={playing} /></div>
       <MetricDetails metrics={metrics} />

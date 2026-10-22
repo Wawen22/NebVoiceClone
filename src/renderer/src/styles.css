@@ -675,6 +675,7 @@ code { color: #9eede4; overflow-wrap: anywhere; }
 .console-composer .card-heading { align-items: center; }
 .console-composer .card-heading h3 { margin: 0; font-size: 16px; }
 .console-composer .editor-meta { padding: 0; font-size: 11px; text-align: right; }
+.editor-meta-warning { color: var(--warning); font-weight: 600; }
 .console-composer textarea { flex: none; min-height: clamp(180px, calc(100vh - 485px), 460px); margin-top: 18px; padding: 18px 20px; font-size: 17px; line-height: 1.75; border-color: #2d424f; border-radius: 10px; }
 .console-composer-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 18px; }
 .console-composer-footer .action-row { margin-top: 0; flex: none; }
