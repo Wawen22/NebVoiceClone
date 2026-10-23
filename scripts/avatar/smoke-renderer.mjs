@@ -110,7 +110,7 @@ export class SimliClient {
       getOutlierData: async () => ({ schemaVersion: 1, projects: [], charactersPerMinute: 600 }),
       getInsertionStatus: async () => ({ supported: true, connected: true, stopAvailable: true, target, phase: 'ready' }),
       getOutlierSetup: async () => ({ installed: true, extensionId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', extensionPath: 'fixture' }),
-      onInsertionStatus: noop, onStopRequested: noop, onConversationRequested: noop, setZoomFactor() {}, getZoomFactor: () => 1,
+      onInsertionStatus: noop, onStopRequested: noop, onConversationRequested: noop, onLiveToggleRequested: noop, isLiveShortcutAvailable: async () => true, setZoomFactor() {}, getZoomFactor: () => 1,
       getLiveConfig: async () => ({ schemaVersion: 1, background: '', persona: '', selectedProfileId: 'test', profiles: [{ id: 'test', name: 'Test', context: '', language: 'auto', tone: 'professional' }] }),
       saveLiveConfig: async (config) => config, getS2SProviderStatus: async () => ({ ready: true, model: 'fixture' }),
       getS2SAudioStatus: async () => capture, onS2SAudio: (listener) => { listeners.add(listener); return () => listeners.delete(listener) },

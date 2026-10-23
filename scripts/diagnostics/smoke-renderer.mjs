@@ -65,7 +65,7 @@ try {
       getOutlierData: async () => ({ schemaVersion: 1, projects: [], charactersPerMinute: 600 }),
       getInsertionStatus: async () => insertion,
       getOutlierSetup: async () => ({ installed: true, extensionId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', extensionPath: 'fixture' }),
-      onInsertionStatus: subscribe(insertionListeners), onConversationRequested: noopSubscription, onStopRequested: noopSubscription,
+      onInsertionStatus: subscribe(insertionListeners), onConversationRequested: noopSubscription, onStopRequested: noopSubscription, onLiveToggleRequested: noopSubscription, isLiveShortcutAvailable: async () => true,
       setZoomFactor() {}, getZoomFactor: () => 1,
       getLiveConfig: async () => ({ schemaVersion: 1, background: '', persona: '', selectedProfileId: 'test', profiles: [{ id: 'test', name: 'Prova', context: '', language: 'auto', tone: 'conversational' }] }),
       saveLiveConfig: async config => config,

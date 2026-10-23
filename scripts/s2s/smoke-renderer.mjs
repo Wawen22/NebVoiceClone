@@ -76,7 +76,7 @@ try {
       getOutlierData: async () => ({ schemaVersion: 1, projects: [{ id: 's2s', name: 'S2S', notes: '', integration: 's2s', archived: false }], charactersPerMinute: 600 }),
       getInsertionStatus: async () => insertion,
       getOutlierSetup: async () => ({ installed: true, extensionId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', extensionPath: 'fixture' }),
-      onInsertionStatus: (listener) => { insertionListeners.add(listener); return () => insertionListeners.delete(listener) }, onConversationRequested: noopSubscription, onStopRequested: noopSubscription,
+      onInsertionStatus: (listener) => { insertionListeners.add(listener); return () => insertionListeners.delete(listener) }, onConversationRequested: noopSubscription, onStopRequested: noopSubscription, onLiveToggleRequested: noopSubscription, isLiveShortcutAvailable: async () => true,
       setZoomFactor: () => {}, getZoomFactor: () => 1,
       getLiveConfig: async () => ({ schemaVersion: 1, background: 'Esperienza documentata in sviluppo full-stack.', persona: 'Diretto e naturale.', selectedProfileId: 'full-stack', profiles: [{ id: 'full-stack', name: 'Colloquio full-stack', context: 'Colloquio tecnico', language: 'auto', tone: 'professional' }] }),
       saveLiveConfig: async (config) => config,
