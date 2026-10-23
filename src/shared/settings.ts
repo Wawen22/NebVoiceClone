@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, FISH_MODELS, GEMINI_MODELS, GEMINI_PREBUILT_VOICES, type AppSettings, type GeminiKeySource, type GeminiVoiceProfiles, type ReplicatedVoiceRecord } from './contracts'
+import { DEFAULT_SETTINGS, FISH_MODELS, GEMINI_MODELS, GEMINI_PREBUILT_VOICES, type AppSettings, type GeminiKeySource, type GeminiVoiceProfiles, type ReplicatedVoiceRecord, type VoiceGender } from './contracts'
 import { parseFishVoiceRecord } from './fishVoice'
 import { isReplicatedVoiceId } from './voiceReplication'
 import { MAX_SPEECH_STYLE_LENGTH, SPEECH_STYLES } from './speechStyles'
@@ -8,6 +8,19 @@ function parseReplicatedVoice(value: unknown): ReplicatedVoiceRecord | null {
   const record = value as Record<string, unknown>
   if (!isReplicatedVoiceId(record.id) || typeof record.displayName !== 'string' || !record.displayName || !GEMINI_MODELS.some((model) => model === record.model) || typeof record.createdAt !== 'string') return null
   return { id: record.id, displayName: record.displayName, model: record.model as ReplicatedVoiceRecord['model'], createdAt: record.createdAt, ...(typeof record.expiresAt === 'string' ? { expiresAt: record.expiresAt } : {}) }
+}
+
+function parseVoiceGenders(value: unknown, strict = false): Record<string, VoiceGender> {
+  const invalid = (): Record<string, VoiceGender> => { if (strict) throw new Error('Invalid voice genders.'); return {} }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return invalid()
+  const entries = Object.entries(value as Record<string, unknown>)
+  if (entries.length > 50) return invalid()
+  const genders: Record<string, VoiceGender> = {}
+  for (const [id, gender] of entries) {
+    if (!id || id.length > 200 || (gender !== 'M' && gender !== 'F')) { if (strict) return invalid(); continue }
+    genders[id] = gender
+  }
+  return genders
 }
 
 export function parseSettings(value: unknown): AppSettings {
@@ -41,14 +54,15 @@ export function parseSettings(value: unknown): AppSettings {
     outputDeviceId: typeof candidate.outputDeviceId === 'string' ? candidate.outputDeviceId : 'default',
     outputVolume: typeof candidate.outputVolume === 'number' && candidate.outputVolume >= 0 && candidate.outputVolume <= 1 ? candidate.outputVolume : DEFAULT_SETTINGS.outputVolume,
     monitorDeviceId: typeof candidate.monitorDeviceId === 'string' ? candidate.monitorDeviceId : '',
-    saveScriptHistory: candidate.saveScriptHistory === true
+    saveScriptHistory: candidate.saveScriptHistory === true,
+    voiceGenders: parseVoiceGenders(candidate.voiceGenders)
   }
 }
 
 export function validateSettingsPatch(value: unknown): Partial<AppSettings> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Invalid settings update.')
   const candidate = value as Record<string, unknown>
-  const allowed = new Set(['providerId', 'fishModel', 'geminiModel', 'geminiVoiceId', 'speechStyle', 'customSpeechStyle', 'outputDeviceId', 'outputVolume', 'monitorDeviceId', 'saveScriptHistory'])
+  const allowed = new Set(['providerId', 'fishModel', 'geminiModel', 'geminiVoiceId', 'speechStyle', 'customSpeechStyle', 'outputDeviceId', 'outputVolume', 'monitorDeviceId', 'saveScriptHistory', 'voiceGenders'])
   for (const [key, entry] of Object.entries(candidate)) {
     if (!allowed.has(key)) throw new Error(`Unsupported setting: ${key}`)
     if (key === 'speechStyle' && !SPEECH_STYLES.some(style => style.id === entry)) throw new Error('Invalid speech style.')
@@ -60,6 +74,7 @@ export function validateSettingsPatch(value: unknown): Partial<AppSettings> {
     if ((key === 'outputDeviceId' || key === 'monitorDeviceId') && typeof entry !== 'string') throw new Error('Invalid audio device.')
     if (key === 'outputVolume' && (typeof entry !== 'number' || !Number.isFinite(entry) || entry < 0 || entry > 1)) throw new Error('Invalid output volume.')
     if (key === 'saveScriptHistory' && typeof entry !== 'boolean') throw new Error('Invalid history setting.')
+    if (key === 'voiceGenders') parseVoiceGenders(entry, true)
   }
   return candidate as Partial<AppSettings>
 }

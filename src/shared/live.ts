@@ -2,6 +2,11 @@ import { parseLiveMaterials, type LiveMaterial, type LiveCaptureSource, type Liv
 import { parseGuidedContext, parseGuidedTurn, type GuidedContext, type GuidedTurnContext } from './s2sReview'
 
 export const MAX_LIVE_AUDIO_BYTES = 16000 * 2 * 180
+/** Gemini renders <sigh>, <laugh>, <short pause>… as sounds; nothing else should read or show them. */
+const VOCAL_TAG = /\s*<[a-z][a-z -]{0,30}>/gi
+export function stripVocalTags(text: string): string {
+  return text.replace(VOCAL_TAG, '').replace(/^\s+/, '')
+}
 /** Longer questions need more transcription time; both processes share the deadline. */
 export function liveReasoningTimeoutMs(audioBytes = 0): number {
   return Math.min(90_000, 35_000 + Math.ceil(audioBytes / 32000) * 500)
@@ -16,7 +21,9 @@ export interface LiveProfile {
 }
 export interface LiveLimits { durationMinutes: number; maxTurns: number; maxCostUsd: number }
 export const DEFAULT_LIVE_LIMITS: LiveLimits = { durationMinutes: 20, maxTurns: 40, maxCostUsd: 1 }
-export interface LiveConfig { schemaVersion: 1; background: string; persona: string; profiles: LiveProfile[]; selectedProfileId: string; limits?: LiveLimits; s2s?: GuidedContext }
+/** The voice NEB speaks with this session: grammatical gender and whether it renders <sigh>-style tags. */
+export interface LiveSpeaker { gender?: 'M' | 'F'; vocalTags: boolean }
+export interface LiveConfig { schemaVersion: 1; background: string; persona: string; profiles: LiveProfile[]; selectedProfileId: string; limits?: LiveLimits; s2s?: GuidedContext; speaker?: LiveSpeaker }
 export interface LiveHistoryItem { role: 'neb' | 'interlocutor'; text: string; partial?: boolean }
 export interface LiveTurnRequest {
   requestId: string
@@ -31,6 +38,7 @@ export interface LiveTurnRequest {
   materials?: LiveMaterial[]
   visualOnly?: boolean
   s2s?: GuidedTurnContext
+  speaker?: LiveSpeaker
 }
 export interface LiveQwenStep { kind: 'decision' | 'transcription' | 'repair'; durationMs: number; costLookupMs: number; completionTokens?: number }
 export interface LiveDecision { action: 'speak' | 'wait' | 'pause' | 'complete'; transcript: string; text: string; reason: string; costUsd: number | null; qwenMs: number; knownCostUsd?: number; repairAttempted?: boolean; retryable?: boolean; validationIssue?: string; qwenSteps?: LiveQwenStep[] }
@@ -101,6 +109,11 @@ export function parseLiveConfig(value: unknown): LiveConfig {
   if (new Set(profiles.map((p) => p.id)).size !== profiles.length || !profiles.some((p) => p.id === selectedProfileId)) throw new Error('Profilo NEB Live duplicato o selezione mancante.')
   return { schemaVersion: 1, background: text(v.background, 40000), persona: text(v.persona, 20000), profiles, selectedProfileId, limits: parseLiveLimits(v.limits === undefined ? DEFAULT_LIVE_LIMITS : v.limits), ...(v.s2s === undefined ? {} : { s2s: parseGuidedContext(v.s2s) }) }
 }
+function parseLiveSpeaker(value: unknown): LiveSpeaker {
+  const v = object(value)
+  if (typeof v.vocalTags !== 'boolean' || v.gender !== undefined && v.gender !== 'M' && v.gender !== 'F') throw new Error('Voce NEB Live non valida.')
+  return { vocalTags: v.vocalTags, ...(v.gender ? { gender: v.gender as LiveSpeaker['gender'] } : {}) }
+}
 export function parseLiveTurnRequest(value: unknown): LiveTurnRequest {
   const v = object(value)
   if (v.opening !== undefined && typeof v.opening !== 'boolean') throw new Error('Apertura NEB Live non valida.')
@@ -116,7 +129,7 @@ export function parseLiveTurnRequest(value: unknown): LiveTurnRequest {
     if (typeof h.role !== 'string' || !['neb', 'interlocutor'].includes(h.role) || h.partial !== undefined && typeof h.partial !== 'boolean') throw new Error('Turno NEB Live non valido.')
     return { role: h.role as LiveHistoryItem['role'], text: text(h.text, 16000, true), ...(h.partial !== undefined ? { partial: h.partial as boolean } : {}) }
   })
-  return { requestId: text(v.requestId, 100, true), profile: parseLiveProfile(v.profile), background: text(v.background, 40000), persona: text(v.persona, 20000), history, ...(v.s2s === undefined ? {} : { s2s: parseGuidedTurn(v.s2s) }),
+  return { requestId: text(v.requestId, 100, true), profile: parseLiveProfile(v.profile), background: text(v.background, 40000), persona: text(v.persona, 20000), history, ...(v.s2s === undefined ? {} : { s2s: parseGuidedTurn(v.s2s) }), ...(v.speaker === undefined ? {} : { speaker: parseLiveSpeaker(v.speaker) }),
     ...(audio ? { audioPcm: new Uint8Array(v.audioPcm as Uint8Array) } : {}), ...(transcript ? { transcript: v.transcript as string } : {}), ...(v.opening === true ? { opening: true } : {}), ...(v.endOfTurn !== undefined ? { endOfTurn: v.endOfTurn as boolean } : {}), ...(materials.length ? { materials } : {}), ...(v.visualOnly === true ? { visualOnly: true } : {}) }
 }
 

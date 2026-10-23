@@ -89,6 +89,9 @@ export interface TtsProvider {
   synthesize(request: SynthesisRequest, signal: AbortSignal): Promise<SynthesizedAudio>
 }
 
+/** Grammatical gender of the person a cloned voice belongs to, for first-person agreement. */
+export type VoiceGender = 'M' | 'F'
+
 export interface AppSettings {
   schemaVersion: 1
   providerId: ProviderId
@@ -105,6 +108,8 @@ export interface AppSettings {
   outputVolume: number
   monitorDeviceId: string
   saveScriptHistory: boolean
+  /** Keyed by Gemini or Fish voice ID. */
+  voiceGenders?: Record<string, VoiceGender>
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -126,7 +131,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   outputDeviceId: 'default',
   outputVolume: 0.85,
   monitorDeviceId: '',
-  saveScriptHistory: false
+  saveScriptHistory: false,
+  voiceGenders: {}
 }
 
 export interface AppInfo {

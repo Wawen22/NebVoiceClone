@@ -26,3 +26,10 @@ it('selects Fish Free in Live while Gemini profiles remain unchanged',()=>{
   const settings={...DEFAULT_SETTINGS,providerId:'fish-openrouter' as const,fishVoice:{id:'12345678-1234-4123-8123-123456789abc',displayName:'Test',createdAt:'2026-10-05T00:00:00Z'}}
   expect(parseSpeechRequest(buildLiveSpeechRequest(settings,'Ciao','it'))).toMatchObject({providerId:'fish-openrouter',modelId:settings.fishModel,language:'it',voice:{mode:'reference',voiceId:settings.fishVoice.id}})
 })
+
+it('keeps vocal tags for Gemini and removes them before Fish reads the text', () => {
+  const text = '<sigh> Ok, allora proviamo.'
+  expect(buildLiveSpeechRequest(DEFAULT_SETTINGS, text, 'it').text).toBe(text)
+  const fish = { ...DEFAULT_SETTINGS, providerId: 'fish-openrouter' as const, fishVoice: { id: '12345678-1234-4123-8123-123456789abc', displayName: 'Fish', createdAt: '2026-10-06T00:00:00Z' } }
+  expect(parseSpeechRequest(buildLiveSpeechRequest(fish, text, 'it')).text).toBe('Ok, allora proviamo.')
+})

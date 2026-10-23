@@ -10,7 +10,7 @@ import { SpeechProviderRouter } from '../providers/speech'
 import { saveFishVoice, readFishVoice, removeFishVoice } from '../config/fishVoiceStore'
 import type { AppInfo, GeminiKeySource } from '../../shared/contracts'
 import { parseCreateReplicatedVoiceRequest } from '../../shared/voiceReplication'
-import { parseVoiceProfile, serializeVoiceProfile } from '../../shared/voiceProfile'
+import { parseVoiceProfile, serializeVoiceProfile, voiceProfileGender } from '../../shared/voiceProfile'
 import type { WindowPresentationController } from '../windowPresentation'
 import { paraphraseSingleLine, paraphraseWithNemotron } from '../providers/openrouter'
 import { adaptS2STurn, S2S_QWEN_MODEL } from '../providers/qwen'
@@ -218,7 +218,8 @@ export function registerIpc(
   })
   ipcMain.handle('voiceProfile:export', async (event) => {
     assertTrusted(event.sender, event.senderFrame)
-    const voice = (await readSettings()).replicatedVoice
+    const settings = await readSettings()
+    const voice = settings.replicatedVoice
     if (!voice) throw new Error('Create or import a replicated voice before exporting a profile.')
     const options = {
       title: 'Export NEB voice profile',
@@ -228,7 +229,7 @@ export function registerIpc(
     const owner = BrowserWindow.fromWebContents(event.sender)
     const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
     if (result.canceled || !result.filePath) return null
-    await writeFile(result.filePath, serializeVoiceProfile(voice), { encoding: 'utf8', mode: 0o600 })
+    await writeFile(result.filePath, serializeVoiceProfile(voice, settings.voiceGenders?.[voice.id]), { encoding: 'utf8', mode: 0o600 })
     return { fileName: basename(result.filePath) }
   })
   ipcMain.handle('voiceProfile:import', async (event) => {
@@ -250,7 +251,9 @@ export function registerIpc(
       }
       const voice = parseVoiceProfile(data)
       await gemini.verifyReplicatedVoice(voice.id)
-      return saveReplicatedVoice(voice)
+      const saved = await saveReplicatedVoice(voice)
+      const gender = voiceProfileGender(data)
+      return gender ? updateSettings({ voiceGenders: { ...saved.voiceGenders, [voice.id]: gender } }) : saved
     })
   })
   ipcMain.handle('speech:synthesize', async (event, value: unknown) => {

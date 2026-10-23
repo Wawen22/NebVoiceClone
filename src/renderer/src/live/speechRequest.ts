@@ -1,14 +1,16 @@
 import type { AppSettings, SynthesisRequest } from '../../../shared/contracts'
-import type { LiveProfile } from '../../../shared/live'
+import { stripVocalTags, type LiveProfile } from '../../../shared/live'
 import { buildSpeechRequest } from '../../../shared/speechRequest'
 
 const styles = {
   en: 'English only. Read the supplied text verbatim; no translation or additions. Natural pace and short pauses.',
-  it: 'Solo italiano. Leggi il testo senza tradurlo né aggiungere parole. Ritmo naturale e pause brevi.',
+  it: 'Italiano, parlato spontaneo. Leggi il testo così com’è, senza tradurre né aggiungere. Ritmo naturale.',
   ar: 'Arabic only. Read the supplied text verbatim; no translation or additions. Natural pace and short pauses.',
   auto: 'Read the supplied text verbatim in its language. No translation or additions. Natural pace and short pauses.'
 }
 
 export function buildLiveSpeechRequest(settings: AppSettings, text: string, language: LiveProfile['language'] = 'auto'): SynthesisRequest {
-  return { ...buildSpeechRequest(settings, text, language !== 'auto' ? language : undefined), ...(settings.providerId === 'gemini' ? {style: styles[language]} : {}) }
+  // Only Gemini turns <sigh>-style tags into sounds; Fish would read them out.
+  const spoken = settings.providerId === 'gemini' ? text : stripVocalTags(text)
+  return { ...buildSpeechRequest(settings, spoken, language !== 'auto' ? language : undefined), ...(settings.providerId === 'gemini' ? {style: styles[language]} : {}) }
 }

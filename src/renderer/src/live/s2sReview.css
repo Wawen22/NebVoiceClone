@@ -123,3 +123,9 @@
   .s2s-main { min-height: 320px; height: 55vh; }
   .s2s-notes { position: sticky; bottom: 0; max-height: 150px; background: #101b24; }
 }
+
+/* With a run in progress the speaking indicator sits centred between title and audio button. */
+.s2s-live-heading:has(> .speaking-indicator) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; }
+.s2s-live-heading > .speaking-indicator { margin: 0; }
+.s2s-live-heading:has(> .speaking-indicator) > button { justify-self: end; }
+@media (max-width: 1100px) { .s2s-live-heading:has(> .speaking-indicator) { grid-template-columns: minmax(0, 1fr) auto; } .s2s-live-heading > .speaking-indicator { grid-column: 1 / -1; grid-row: 2; justify-self: center; margin-bottom: 4px; } }

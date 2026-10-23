@@ -178,7 +178,7 @@ code { color: #9eede4; overflow-wrap: anywhere; }
 .settings-step-head p { margin: 0; max-width: 64ch; color: var(--muted); font-size: 11.5px; line-height: 1.55; }
 .settings-step p { color: #b8c8d0; font-size: 12px; line-height: 1.6; }
 .settings-step strong { color: #eaf5f5; }
-.settings-step label:not(.file-button):not(.checkbox):not(.key-option):not(.fish-consent) { display: grid; gap: 7px; min-width: 0; margin-top: 16px; color: #c8d7de; font-size: 11px; font-weight: 680; }
+.settings-step label:not(.file-button):not(.checkbox):not(.key-option):not(.fish-consent):not(.gender-option) { display: grid; gap: 7px; min-width: 0; margin-top: 16px; color: #c8d7de; font-size: 11px; font-weight: 680; }
 .settings-step select, .settings-step input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]) { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid #3d5361; border-radius: 7px; background: var(--field); color: #f0f6f7; font-size: 11.5px; }
 .settings-step select:hover:not(:disabled), .settings-step input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover:not(:disabled) { border-color: #4f6f7d; }
 .settings-step select option { background: #15222d; }
@@ -227,6 +227,17 @@ code { color: #9eede4; overflow-wrap: anywhere; }
 .voice-card.is-empty .voice-card-main strong { color: #dfe9ec; font-size: 13.5px; }
 .voice-card.is-empty .voice-card-main span { max-width: 54ch; color: var(--muted); }
 .voice-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.gender-picker { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 6px 14px; min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
+.gender-picker legend { float: left; padding: 0; color: #c8d7de; font-size: 11px; font-weight: 680; }
+.gender-options { display: inline-flex; padding: 3px; border: 1px solid #344b58; border-radius: 8px; background: #0e1820; }
+.gender-options label { position: relative; display: inline-flex; align-items: center; margin: 0; padding: 5px 14px; border-radius: 6px; color: var(--muted); font-size: 11.5px; font-weight: 650; cursor: pointer; transition: background-color .16s ease-out, color .16s ease-out; }
+.gender-options label:hover { color: #e6f0f2; }
+.gender-options label.is-active { background: #1b4743; color: #c4fff4; }
+.gender-options label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.gender-options input { position: absolute; opacity: 0; pointer-events: none; }
+.gender-picker small { min-width: 0; color: var(--muted); font-size: 10.5px; line-height: 1.45; }
+.gender-picker:disabled { opacity: .55; }
+@media (max-width: 740px) { .gender-picker { grid-template-columns: 1fr; } }
 .settings-step .hint { margin: 10px 0 0; }
 .settings-caution { margin: 14px 0 0; padding: 10px 12px; border: 1px solid #6a5233; border-radius: 8px; background: #262016; color: #f0dcb8 !important; font-size: 11.5px !important; line-height: 1.55; }
 .settings-caution strong { color: #ffe7bd; }

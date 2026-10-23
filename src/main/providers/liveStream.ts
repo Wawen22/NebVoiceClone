@@ -55,8 +55,10 @@ function readString(buffer: string, from: number): StreamedField & { end: number
   return { value, complete: false, end: buffer.length }
 }
 
-const FIRST_SEGMENT_MIN = 20
+// A short opening reaction ("Cosa?!", "Ah, ok.") reaches the voice on its own, so speech starts sooner.
+const FIRST_SEGMENT_MIN = 4
 const SOFT_BREAK_AFTER = 160
+const SOFT_BREAK_MIN = 20
 
 /** Cuts streamed speech into sentences so synthesis can start before the reply is complete. */
 export class SentenceSplitter {
@@ -88,7 +90,7 @@ export class SentenceSplitter {
     // A long clause without a full stop still yields at its last pause.
     if (text.length > SOFT_BREAK_AFTER) {
       const pause = Math.max(text.lastIndexOf(', '), text.lastIndexOf('; '), text.lastIndexOf(': '))
-      if (pause >= FIRST_SEGMENT_MIN) return pause + 1
+      if (pause >= SOFT_BREAK_MIN) return pause + 1
     }
     return -1
   }

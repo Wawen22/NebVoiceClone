@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Clipboard, Download, ImagePlus, LoaderCircle, Pause, Play, Plus, Square, Trash2, Upload, X } from 'lucide-react'
-import { applyScenarioExtraction, newReviewSession, parseReviewSession, scenarioOverrides, targetMinutes, turnRange, type ReviewRequest, type ReviewSession, type ReviewStage, type ScenarioField, type Subject } from '../../../shared/s2sReview'
+import { SpeakingIndicator } from './SpeakingIndicator'
+import { applyScenarioExtraction, guidedReference, newReviewSession, parseReviewSession, scenarioOverrides, targetMinutes, turnRange, type ReviewRequest, type ReviewSession, type ReviewStage, type ScenarioField, type Subject } from '../../../shared/s2sReview'
 import type { LiveConfig } from '../../../shared/live'
 import type { LiveImageData } from '../../../shared/liveMaterials'
 import type { LiveConversation } from './useLiveConversation'
@@ -8,7 +9,7 @@ import { LiveTranscript } from './LiveTranscript'
 import { bytesBase64, pcmReviewAudio } from './reviewAudio'
 import './s2sReview.css'
 
-interface Props { live: LiveConversation; config: LiveConfig | null; canStart: boolean; prerequisites: string; visible: boolean; onConfigure(): void }
+interface Props { live: LiveConversation; config: LiveConfig | null; canStart: boolean; prerequisites: string; visible: boolean; silenceMs?: number; onConfigure(): void }
 const steps: [ReviewStage, string][] = [['scenario', 'Scenario'], ['plan', 'Piano'], ['A', 'Model A'], ['B', 'Model B'], ['evidence', 'Evidenze'], ['result', 'Risultato']]
 const message = (e: unknown): string => e instanceof Error ? e.message : String(e)
 const clock = (ms: number): string => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
@@ -17,7 +18,7 @@ function download(session: ReviewSession): void {
   const a = document.createElement('a'); a.href = url; a.download = `neb-s2s-${session.id}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function S2SWorkspace({ live, config, canStart, prerequisites, visible, onConfigure }: Props): React.JSX.Element {
+export function S2SWorkspace({ live, config, canStart, prerequisites, visible, silenceMs, onConfigure }: Props): React.JSX.Element {
   const [session, setSession] = useState<ReviewSession>(newReviewSession)
   const state = useRef(session)
   const [saveEnabled, setSaveEnabled] = useState(false)
@@ -118,8 +119,8 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, o
     const guided: LiveConfig = { ...config, background: 'Utente dello scenario S2S confermato. Il materiale e la situazione descritti nel piano sono il contesto autorizzato. Non usare biografia o CV.',
       profiles: [{ id, name: `S2S · Model ${model}`, language: 'it', tone: 'conversational', context: s.plan }], selectedProfileId: id,
       limits: { ...(config.limits ?? { maxCostUsd: 1 }), durationMinutes: Math.ceil(s.maxMinutes), maxTurns: Math.min(100, target + 3) },
-      s2s: { plan: s.plan, openingText: s.openingText, subject: model, targetMinutes: targetMinutes(s), targetTurns: target } }
-    await live.start(guided, true, undefined, { maxDurationMs: s.maxMinutes * 60000 })
+      s2s: { plan: s.plan, openingText: s.openingText, subject: model, targetMinutes: targetMinutes(s), targetTurns: target, ...(model === 'B' && s.runs.A.history.length ? { reference: guidedReference(s.runs.A.history) } : {}) } }
+    await live.start(guided, true, undefined, { maxDurationMs: s.maxMinutes * 60000, ...(silenceMs ? { silenceMs } : {}) })
     if (!live.isLocked()) { subjectRef.current = null; setSubject(null) }
   }
   function finish(): void {
@@ -200,7 +201,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, o
           <button className="primary-button" disabled={!loaded || !saveEnabled || Boolean(busy) || !session.scenario.trim() && !session.scenarioImages.length} onClick={() => void generate('plan')}>Prepara il piano<ArrowRight size={16} /></button>
         </div>}
         {stage === 'plan' && <div className="s2s-scroll s2s-form"><h3>Rivedi il conversation plan</h3><p><strong>{session.minMinutes}–{session.maxMinutes} minuti · obiettivo {targetMinutes(session)} min per modello</strong></p><p>Una direzione comune per A e B, con spazio per reagire alle risposte reali. Conferma solo dopo aver verificato materiale, lingua, durata e skills.</p><label>Piano modificabile<textarea className="s2s-plan" maxLength={7000} rows={18} disabled={Boolean(busy)} value={session.plan} onChange={e => patch({ plan: e.target.value, confirmed: false })} /></label><label>Apertura condivisa A/B<textarea aria-label="Apertura condivisa A/B" rows={3} maxLength={4000} disabled={Boolean(busy)} value={session.openingText ?? ""} onChange={e => patch({ openingText: e.target.value })} placeholder="La prima battuta verrà pronunciata identica con entrambi, poi la live si adatterà alle risposte." /></label><div className="s2s-actions"><button className="secondary-button" disabled={Boolean(busy)} onClick={() => go('scenario')}>Modifica scenario</button><button className="secondary-button" disabled={Boolean(busy)} onClick={() => void generate('plan')}>Rigenera piano</button><button className="primary-button" disabled={Boolean(busy) || !session.plan.trim() || !session.openingText?.trim()} onClick={() => patch({ confirmed: true, stage: 'A' })}><Check size={16} />Conferma piano</button></div></div>}
-        {inConversation && <><div className="s2s-live-heading"><div><h3>Conversazione con Model {stage}</h3><p>{subject ? live.snapshot.message : run.finished ? 'Conversazione conservata.' : 'Seleziona il modello corretto in S2S, poi avvia NEB. La prima battuta parte da noi.'}</p></div><button className="secondary-button" onClick={onConfigure}>Configura audio</button></div>
+        {inConversation && <><div className="s2s-live-heading"><div><h3>Conversazione con Model {stage}</h3><p>{subject ? live.snapshot.message : run.finished ? 'Conversazione conservata.' : 'Seleziona il modello corretto in S2S, poi avvia NEB. La prima battuta parte da noi.'}</p></div>{subject && <SpeakingIndicator phase={live.snapshot.phase} level={live.snapshot.level} otherLabel={`Model ${subject}`} />}<button className="secondary-button" onClick={onConfigure}>Configura audio</button></div>
           <div className="s2s-live-counters"><span>{clock(elapsed)} <small>/ ~{targetMinutes(session)} min</small></span><span>{userTurns} <small>turni utente · target {low}–{high}</small></span><span>{subject ? live.snapshot.history.filter(h => h.role === 'interlocutor').length : run.history.filter(h => h.role === 'interlocutor').length} <small>turni modello</small></span></div>
           {stage === 'B' && aTurns > 0 && <p className="s2s-hint">Model A: {aTurns} turni utente · {clock(session.runs.A.durationMs)}. B segue gli stessi obiettivi; intervallo consigliato {Math.max(1, aTurns - 3)}–{aTurns + 3} turni.</p>}
           {subject && userTurns > high && <p className="s2s-warning" role="status">Hai superato il riferimento dei turni: cerca una chiusura naturale dopo gli obiettivi essenziali.</p>}

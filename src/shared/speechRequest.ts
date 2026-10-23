@@ -1,4 +1,4 @@
-import { FISH_MODELS, type AppSettings, type SynthesisRequest } from './contracts'
+import { FISH_MODELS, type AppSettings, type SynthesisRequest, type VoiceGender } from './contracts'
 import { parseSynthesisRequest } from './geminiRequest'
 import { isFishVoiceId } from './fishVoice'
 import { SPEECH_STYLES } from './speechStyles'
@@ -23,6 +23,14 @@ export function buildSpeechRequest(settings: AppSettings, text: string, language
   if (settings.providerId !== 'gemini') throw new Error('Provider vocale non disponibile.')
   const style = settings.speechStyle === 'custom' ? settings.customSpeechStyle.trim() : SPEECH_STYLES.find(preset => preset.id === settings.speechStyle)?.direction
   return {providerId:'gemini',modelId:settings.geminiModel,text,voice:settings.replicatedVoice?.id === settings.geminiVoiceId ? {mode:'stateful',voiceId:settings.geminiVoiceId} : {mode:'prebuilt',voiceId:settings.geminiVoiceId},...(language ? {language} : {}),...(style ? {style} : {})}
+}
+/** ID of the voice that will actually speak, used to look up its gender. */
+export function activeVoiceId(settings: AppSettings): string | undefined {
+  return settings.providerId === 'fish-openrouter' ? settings.fishVoice?.id : settings.geminiVoiceId
+}
+export function activeVoiceGender(settings: AppSettings): VoiceGender | undefined {
+  const id = activeVoiceId(settings)
+  return id ? settings.voiceGenders?.[id] : undefined
 }
 export function speechVoiceLabel(settings: AppSettings): string {
   return settings.providerId === 'fish-openrouter' ? settings.fishVoice?.displayName ?? 'Profilo Fish mancante' : settings.replicatedVoice?.id === settings.geminiVoiceId ? settings.replicatedVoice.displayName : settings.geminiVoiceId

@@ -486,3 +486,27 @@ it('keeps the spoken prefix when the provider fails mid-stream', async () => {
   const result = await generateLiveTurn(request, { apiKey: 'test', onText: () => undefined })
   expect(result).toMatchObject({ action: 'speak', text: 'Partirei dai log del servizio.', reason: expect.stringContaining('interrotta') })
 })
+
+it('asks for short human speech, honours the voice gender and allows vocal tags only for Gemini', async () => {
+  const systems: string[] = []
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { const payload = JSON.parse(String(init.body)); systems.push(payload.messages[0].content); expect(payload.temperature).toBe(0.6); return reply(decision) })
+  await generateLiveTurn({ ...request, audioPcm: undefined, transcript: 'Come va?', speaker: { vocalTags: true, gender: 'F' } }, { apiKey: 'test' })
+  await generateLiveTurn({ ...request, audioPcm: undefined, transcript: 'Come va?', speaker: { vocalTags: false, gender: 'M' } }, { apiKey: 'test' })
+  await generateLiveTurn({ ...request, audioPcm: undefined, transcript: 'Come va?' }, { apiKey: 'test' })
+  expect(systems[0]).toContain('PARLATO UMANO')
+  expect(systems[0]).toContain('<sigh>')
+  expect(systems[0]).toContain('sono stata')
+  expect(systems[1]).toContain('Non usare tag tra parentesi angolari')
+  expect(systems[1]).toContain('sono stato')
+  expect(systems[2]).toContain('non lo marcano')
+})
+
+it('steers Model B along the trajectory NEB set with Model A', async () => {
+  let payload!: Payload
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { payload = JSON.parse(String(init.body)); return reply(decision) })
+  const reference = 'Con Model A: 1 battute NEB, 1 risposte del modello.\n1. Houston, il cibo è sparito!'
+  await generateLiveTurn({ ...request, audioPcm: undefined, transcript: 'Comandante, ho un problema.', s2s: { plan: 'Piano', subject: 'B', targetMinutes: 7, targetTurns: 10, reference, elapsedSeconds: 30, userTurns: 1 } }, { apiKey: 'test' })
+  expect(payload.messages[0].content).toContain('TRAIETTORIA A/B')
+  expect(payload.messages[0].content).toContain("Non rivolgerti all'altro con il titolo")
+  expect(JSON.parse(payload.messages[1].content as string).s2s.reference).toBe(reference)
+})

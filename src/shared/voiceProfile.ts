@@ -1,14 +1,21 @@
-import type { ReplicatedVoiceRecord } from './contracts'
+import type { ReplicatedVoiceRecord, VoiceGender } from './contracts'
 import { isReplicatedVoiceId } from './voiceReplication'
 
 export interface VoiceProfile {
   format: 'neb-voice-profile'
   version: 1
   voice: ReplicatedVoiceRecord
+  gender?: VoiceGender
 }
 
-export function serializeVoiceProfile(voice: ReplicatedVoiceRecord): string {
-  return `${JSON.stringify({ format: 'neb-voice-profile', version: 1, voice } satisfies VoiceProfile, null, 2)}\n`
+export function serializeVoiceProfile(voice: ReplicatedVoiceRecord, gender?: VoiceGender): string {
+  return `${JSON.stringify({ format: 'neb-voice-profile', version: 1, voice, ...(gender ? { gender } : {}) } satisfies VoiceProfile, null, 2)}\n`
+}
+
+/** Profiles exported before genders existed carry none; an unknown value is ignored, not fatal. */
+export function voiceProfileGender(value: unknown): VoiceGender | undefined {
+  const gender = typeof value === 'object' && value !== null ? (value as Record<string, unknown>).gender : undefined
+  return gender === 'M' || gender === 'F' ? gender : undefined
 }
 
 export function parseVoiceProfile(value: unknown): ReplicatedVoiceRecord {

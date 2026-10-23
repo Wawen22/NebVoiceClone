@@ -334,3 +334,12 @@ prolungati, brevi ritardi di cattura, recupero limitato prima del parlato e Stop
 durante il recupero. Una simulazione con tempo controllato copre 60 turni in oltre
 30 minuti e sei errori vocali temporanei; non sostituisce una prova con dispositivi
 e provider reali per tutta la durata della conversazione.
+
+## Parlato naturale, genere della voce e coerenza A/B
+
+- **Chi sta parlando:** sopra la trascrizione (in S2S guidato al centro dell'intestazione) una barra mostra le onde di NEB a sinistra e dell'interlocutore a destra. Le onde dell'interlocutore seguono il volume reale della scheda; tre puntini indicano che NEB sta preparando la risposta.
+- **Parlato umano:** NEB risponde di norma con 1-3 frasi, apre con una breve reazione spontanea e usa con misura esitazioni come "ehm", "cioè", "beh". Non ripete frasi dei propri turni precedenti.
+- **Suoni non verbali:** con Gemini NEB può inserire al massimo un suono per turno (`<sigh>`, `<laugh>`, `<chuckle>`, `<breath>`, `<gasp>`, `<short pause>`), reso dalla voce come suono vero e nascosto nella trascrizione. Con Fish i tag vengono tolti prima della sintesi.
+- **Genere:** in **Impostazioni → passo 3** indica se la voce è di un uomo o di una donna. NEB Live usa gli accordi corrispondenti in prima persona ("sono stato/stata"). Il genere viaggia con **Esporta/Importa profilo**. Se non è impostato, NEB preferisce formulazioni neutre.
+- **Velocità:** la reazione iniziale va alla voce da sola, così l'audio parte prima mentre Qwen scrive il resto. In **Configura → Audio** c'è anche la pausa **Istantanea (1 secondo)**, valida anche in S2S guidato: risponde prima ma può sovrapporsi a chi fa una pausa a metà frase.
+- **S2S, coerenza A/B:** con Model B NEB riceve la traccia delle proprie battute con Model A e segue la stessa direzione (stessi obiettivi e complicazioni, numero di turni simile) con parole nuove, senza usare elementi inventati da Model A. NEB resta nel ruolo del piano e non usa il proprio titolo per rivolgersi all'altro.

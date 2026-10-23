@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Icon } from './Icons'
 import { VoiceReplicationWizard } from './VoiceReplicationWizard'
-import type { AppSettings, GeminiKeySource, GeminiKeyStatus, ProviderStatus, SaveGeminiKeyRequest } from '../../shared/contracts'
+import type { AppSettings, GeminiKeySource, GeminiKeyStatus, ProviderStatus, SaveGeminiKeyRequest, VoiceGender } from '../../shared/contracts'
 import { geminiKeyLabel } from '../../shared/geminiKeyLabels'
 import { FishVoicePanel } from './FishVoicePanel'
 
@@ -38,6 +38,20 @@ function Step({ number, title, summary, children }: { number: number; title: str
       {children}
     </div>
   </section>
+}
+
+function GenderPicker({ voiceId, settings, disabled, onUpdate }: { voiceId: string; settings: AppSettings; disabled: boolean; onUpdate: (patch: Partial<AppSettings>) => void }): React.JSX.Element {
+  const value = settings.voiceGenders?.[voiceId]
+  const choose = (gender: VoiceGender): void => onUpdate({ voiceGenders: { ...settings.voiceGenders, [voiceId]: gender } })
+  return <fieldset className="gender-picker" disabled={disabled}>
+    <legend>Chi parla con questa voce</legend>
+    <div className="gender-options">
+      {([['M', 'Uomo'], ['F', 'Donna']] as const).map(([gender, label]) => <label key={gender} className={value === gender ? 'gender-option is-active' : 'gender-option'}>
+        <input type="radio" name={`gender-${voiceId}`} value={gender} checked={value === gender} onChange={() => choose(gender)} />{label}
+      </label>)}
+    </div>
+    <small>{value ? `NEB Live parla al ${value === 'M' ? 'maschile' : 'femminile'}: “sono ${value === 'M' ? 'stato' : 'stata'}”, “${value === 'M' ? 'stanco' : 'stanca'}”.` : 'Non impostato: NEB Live evita le forme al maschile o femminile quando può.'}</small>
+  </fieldset>
 }
 
 export function SettingsPage({ fish, onUpdate, onFishBusy, gemini, geminiMessage, settings, keyStatus, keyBusy, keyMessage, keyError, voiceProfileBusy, voiceProfileMessage, voiceProfileError, onCheckGemini, onSaveGeminiKey, onSelectGeminiKey, onRemoveGeminiKey, onExportVoiceProfile, onImportVoiceProfile, onVoiceCreated }: SettingsProps): React.JSX.Element {
@@ -118,7 +132,8 @@ export function SettingsPage({ fish, onUpdate, onFishBusy, gemini, geminiMessage
           <div className="voice-card-main"><strong>Nessuna voce personale</strong><span>Creane una qui sotto, oppure importa un profilo esportato con questa stessa chiave.</span></div>
           <div className="voice-card-actions"><button className="secondary-button" type="button" disabled={voiceProfileBusy} onClick={onImportVoiceProfile}><Icon name="copy" size={14} /> Importa profilo</button></div>
         </div>}
-        <p className="hint">Il profilo contiene solo ID, nome e modello della voce: niente chiavi né registrazioni.</p>
+        {voice && <GenderPicker voiceId={voice.id} settings={settings} disabled={locked} onUpdate={onUpdate} />}
+        <p className="hint">Il profilo contiene solo ID, nome, modello e genere della voce: niente chiavi né registrazioni.</p>
         {voiceProfileMessage && <p className="settings-message" role="status">{voiceProfileMessage}</p>}
         {voiceProfileError && <p className="notice error" role="alert">{voiceProfileError}</p>}
         <details className="settings-disclosure voice-create" open={!voice}>
@@ -129,6 +144,7 @@ export function SettingsPage({ fish, onUpdate, onFishBusy, gemini, geminiMessage
       </Step>
     </> : <Step number={2} title="Voce Fish" summary="Il campione e la trascrizione con cui Fish riproduce la voce.">
       <FishVoicePanel settings={settings} status={fish} locked={locked} onChanged={onVoiceCreated} onBusy={onFishBusy} />
+      {settings.fishVoice && <GenderPicker voiceId={settings.fishVoice.id} settings={settings} disabled={locked} onUpdate={onUpdate} />}
     </Step>}
 
     <p className="settings-privacy">Il testo da pronunciare viene inviato al provider scelto. Fish riceve anche campione e trascrizione a ogni richiesta; qui restano cifrati. Rimuoverli da questo PC non cancella i dati conservati dai provider.</p>

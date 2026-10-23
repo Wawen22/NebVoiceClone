@@ -42,3 +42,8 @@ it('collects SSE chunks split across reads, skipping comments, with the usage fr
   expect(result).toEqual({ id: 'gen-1', usage: { cost: 0.003, completion_tokens: 7 }, choices: [{ finish_reason: 'stop', message: { content: '{"action":"wait"}' } }] })
   expect(seen).toEqual(['{"act', '{"action":"wait"}'])
 })
+
+it('sends a short opening reaction to the voice on its own', () => {
+  expect(new SentenceSplitter().take('Cosa?! Il modulo cargo con i pasti', false)).toEqual(['Cosa?!'])
+  expect(new SentenceSplitter().take('Ah, ok. Allora', false)).toEqual(['Ah, ok.'])
+})

@@ -11,6 +11,7 @@ import { streamS2SSpeech } from '../s2s/speechPlayer'
 import { LiveController, type LiveOptions, type LiveTimingRecorder } from './controller'
 import { LiveStartGate } from './startGate'
 import { buildLiveSpeechRequest } from './speechRequest'
+import { activeVoiceGender } from '../../../shared/speechRequest'
 import { speechTimingMetadata, type SpeechTimingMetadata } from '../../../shared/speechMetrics'
 
 interface Arguments { settings: AppSettings; avatar?: AvatarSession; available: boolean; unavailableReason: string; otherBusy(): boolean }
@@ -162,7 +163,8 @@ export function useLiveConversation(args: Arguments) {
       }, (prepared) => {
         if (!prepared) return
         session.current = { capture: prepared.source, settings: prepared.settings, profileName: prepared.config.profiles.find((profile) => profile.id === prepared.config.selectedProfileId)?.name ?? 'Conversazione', language: prepared.config.profiles.find((profile) => profile.id === prepared.config.selectedProfileId)!.language }
-        controller.start(prepared.config, opening, options)
+        const gender = activeVoiceGender(prepared.settings)
+        controller.start({ ...prepared.config, speaker: { vocalTags: prepared.settings.providerId === 'gemini', ...(gender ? { gender } : {}) } }, opening, options)
         committed = true
         if (prepared.avatarConnectMs !== null) controller.recordTiming('avatar-connect', prepared.avatarConnectMs)
       })

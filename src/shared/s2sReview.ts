@@ -7,7 +7,8 @@ export type ReviewStage = 'scenario' | 'plan' | 'A' | 'B' | 'evidence' | 'result
 export const SCENARIO_FIELDS = ['scenario', 'whatToDo', 'skills', 'minMinutes', 'maxMinutes', 'targetTurns'] as const
 export type ScenarioField = typeof SCENARIO_FIELDS[number]
 export interface ScenarioExtraction { scenario: string; whatToDo: string; skills: string; minMinutes: number | null; maxMinutes: number | null; targetTurns: number | null; warnings: string[] }
-export interface GuidedContext { plan: string; subject: Subject; targetMinutes: number; targetTurns: number; openingText?: string }
+/** For Model B: what NEB did with Model A, so both runs test the same things in a similar arc. */
+export interface GuidedContext { plan: string; subject: Subject; targetMinutes: number; targetTurns: number; openingText?: string; reference?: string }
 export interface GuidedTurnContext extends GuidedContext { elapsedSeconds: number; userTurns: number }
 export interface ReviewAudio { id: string; name: string; format: 'wav' | 'mp3' | 'm4a' | 'ogg' | 'flac'; data: string; source: 'live' | 'upload'; turn: number | null; startMs: number | null }
 export interface ReviewUtterance extends LiveHistoryItem { id: string; atMs: number }
@@ -78,7 +79,26 @@ export function applyScenarioExtraction(session: ReviewSession, extraction: Scen
 export function parseGuidedContext(value: unknown): GuidedContext {
   const v = obj(value); if (v.subject !== 'A' && v.subject !== 'B') throw new Error('Modello S2S non valido.')
   const targetTurns = num(v.targetTurns, 1, 100); if (!Number.isInteger(targetTurns)) throw new Error('Turni S2S non validi.')
-  return { plan: txt(v.plan, 7000), subject: v.subject, targetMinutes: num(v.targetMinutes, 1, 60), targetTurns, ...(v.openingText === undefined ? {} : { openingText: txt(v.openingText, 4000) }) }
+  return { plan: txt(v.plan, 7000), subject: v.subject, targetMinutes: num(v.targetMinutes, 1, 60), targetTurns, ...(v.openingText === undefined ? {} : { openingText: txt(v.openingText, 4000) }), ...(v.reference === undefined ? {} : { reference: txt(v.reference, 8000) }) }
+}
+
+/**
+ * Compact outline of NEB's own turns with Model A, in order, for steering Model B.
+ * Only NEB's lines: B must not inherit what Model A invented.
+ */
+export function guidedReference(history: readonly { role: string; text: string }[], maxChars = 7500): string {
+  const lines: string[] = []
+  let turn = 0
+  for (const item of history) {
+    if (item.role !== 'neb') continue
+    turn++
+    const text = item.text.replace(/<[^<>\n]{1,40}>/g, '').replace(/\s+/g, ' ').trim()
+    lines.push(`${turn}. ${text.length > 260 ? `${text.slice(0, 257)}…` : text}`)
+  }
+  const modelTurns = history.filter(item => item.role === 'interlocutor').length
+  let outline = `Con Model A: ${turn} battute NEB, ${modelTurns} risposte del modello.\n${lines.join('\n')}`
+  while (outline.length > maxChars && lines.length > 1) { lines.splice(Math.floor(lines.length / 2), 1); outline = `Con Model A: ${turn} battute NEB, ${modelTurns} risposte del modello (alcune omesse).\n${lines.join('\n')}` }
+  return outline.slice(0, maxChars)
 }
 export function parseGuidedTurn(value: unknown): GuidedTurnContext { const v = obj(value); return { ...parseGuidedContext(v), elapsedSeconds: num(v.elapsedSeconds, 0, 86400), userTurns: num(v.userTurns, 0, 500) } }
 export function parseReviewAudio(value: unknown): ReviewAudio {

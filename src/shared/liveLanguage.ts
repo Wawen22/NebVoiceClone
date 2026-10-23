@@ -1,4 +1,4 @@
-import type { LiveProfile } from './live'
+import { stripVocalTags, type LiveProfile } from './live'
 
 const italian = new Set('il gli una della delle degli dello che perché quindi poi anche oppure questo questa sono farei userei controllerei praticamente guarda partirei'.split(' '))
 const english = new Set('the would with that this because should first then which their while could does are explain'.split(' '))
@@ -7,7 +7,7 @@ const english = new Set('the would with that this because should first then whic
 export function liveSpeechLanguageIssue(text: string, language: LiveProfile['language']): string | null {
   if (language === 'auto') return null
   if (language === 'ar') return /\p{Script=Arabic}/u.test(text) ? null : 'La risposta deve essere in arabo.'
-  const prose = text.replace(/```[\s\S]*?```/g, '').replace(/"[^"\n]*"/g, '')
+  const prose = stripVocalTags(text).replace(/```[\s\S]*?```/g, '').replace(/"[^"\n]*"/g, '')
   for (const sentence of prose.split(/[.!?\n]/)) {
     const words = sentence.toLowerCase().match(/\p{L}+/gu) ?? []
     const it = words.filter((word) => italian.has(word)).length

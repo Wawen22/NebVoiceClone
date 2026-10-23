@@ -6,6 +6,7 @@ import type { OutlierSetup } from '../../../shared/outlier'
 import type { AudioOutput } from '../audio/AudioEngine'
 import type { LiveConversation } from './useLiveConversation'
 import { LiveTranscript, liveTimestamp } from './LiveTranscript'
+import { SpeakingIndicator } from './SpeakingIndicator'
 import { LiveTimingPanel } from './LiveTimingPanel'
 import { LiveMaterials } from './LiveMaterials'
 import { DEFAULT_LIVE_OPTIONS } from './controller'
@@ -243,7 +244,7 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
     </header>
 
     <div className={`neb-live-workspace ${configOpen ? 'with-config' : ''} ${guided ? 's2s-guided-layout' : ''}`}>
-      <S2SWorkspace live={live} config={config} canStart={canStart} prerequisites={prerequisites} visible={guided} onConfigure={showAudio} />
+      <S2SWorkspace live={live} config={config} canStart={canStart} prerequisites={prerequisites} visible={guided} silenceMs={silenceMs} onConfigure={showAudio} />
       <section className="neb-live-session" aria-label="Conversazione live" hidden={guided}>
         <div className="neb-live-toolbar">
           <label className="neb-live-profile-select" htmlFor="neb-live-profile"><span>Profilo</span><select id="neb-live-profile" value={profile?.id ?? ''} disabled={locked || loading || !config} onChange={(event) => { if (config) edit({ ...config, selectedProfileId: event.target.value }) }}>
@@ -260,6 +261,7 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
         {loadError && <div className="neb-live-error" role="alert"><p>{loadError}</p><button type="button" className="secondary-button" onClick={() => setLoadAttempt((value) => value + 1)}>Riprova caricamento</button></div>}
         {(actionError || live.error) && <p className="neb-live-error" role="alert">{actionError || live.error}</p>}
         {takeover && live.snapshot.phase === 'paused' && <p className="neb-live-takeover" role="status">Hai il controllo. Usa il tuo microfono sul sito; NEB resta in pausa finché premi Riprendi ascolto.</p>}
+        {live.snapshot.phase !== 'idle' && <div className="neb-live-speaking"><SpeakingIndicator phase={live.snapshot.phase} level={live.snapshot.level} otherLabel="Interlocutore" /></div>}
         <LiveTranscript history={live.snapshot.history} opening={opening} phase={live.snapshot.phase} />
         <footer className="neb-live-session-footer">
           <div className="neb-live-status-row">
@@ -298,7 +300,7 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
                 <label htmlFor="neb-live-context">Obiettivo della conversazione<textarea id="neb-live-context" value={profile.context} maxLength={8000} onChange={(event) => editProfile({ context: event.target.value })} placeholder="Ruolo, argomento e obiettivo." rows={4} /></label>
                 <div className="neb-live-pair"><label htmlFor="neb-live-language">Lingua<select id="neb-live-language" value={profile.language} onChange={(event) => editProfile({ language: event.target.value as LiveProfile['language'] })}><option value="auto">Segui l’interlocutore</option><option value="it">Italiano</option><option value="en">English</option><option value="ar">العربية</option></select></label><label htmlFor="neb-live-tone">Tono<select id="neb-live-tone" value={profile.tone} onChange={(event) => editProfile({ tone: event.target.value as LiveProfile['tone'] })}><option value="professional">Professionale</option><option value="conversational">Conversazionale</option></select></label></div>
                 <label htmlFor="neb-live-opening">Chi inizia<select id="neb-live-opening" value={opening ? 'opening' : 'listen'} onChange={(event) => setOpening(event.target.value === 'opening')}><option value="listen">Ascolta prima l’interlocutore</option><option value="opening">Genera una breve apertura</option></select></label>
-                <label htmlFor="neb-live-pace">Pausa prima di rispondere<select id="neb-live-pace" value={silenceMs} onChange={(event) => setSilenceMs(Number(event.target.value))}><option value={1500}>Rapida · 1,5 secondi</option><option value={2500}>Naturale · 2,5 secondi</option><option value={3500}>Riflessiva · 3,5 secondi</option></select></label>
+                <label htmlFor="neb-live-pace">Pausa prima di rispondere<select id="neb-live-pace" value={silenceMs} onChange={(event) => setSilenceMs(Number(event.target.value))}><option value={1000}>Istantanea · 1 secondo</option><option value={1500}>Rapida · 1,5 secondi</option><option value={2500}>Naturale · 2,5 secondi</option><option value={3500}>Riflessiva · 3,5 secondi</option></select></label>
                 <p className="neb-live-note">Una pausa breve riduce l’attesa, ma può anticipare una frase non ancora conclusa. I tempi di elaborazione e voce si aggiungono.</p>
                 <details className="neb-live-details"><summary>Background e stile personale</summary><label htmlFor="neb-live-background">Background<textarea id="neb-live-background" value={config.background} maxLength={40000} rows={8} onChange={(event) => edit({ ...config, background: event.target.value })} /></label><label htmlFor="neb-live-persona">Modo di parlare<textarea id="neb-live-persona" value={config.persona} maxLength={20000} rows={7} onChange={(event) => edit({ ...config, persona: event.target.value })} /></label></details>
               </fieldset>

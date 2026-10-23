@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { ArrowDown, AudioLines } from 'lucide-react'
 import type { LivePhase, LiveUtterance } from './controller'
+import { stripVocalTags } from '../../../shared/live'
 
 export function liveTimestamp(atMs: number): string {
   const seconds = Math.max(0, Math.floor(atMs / 1000))
@@ -29,7 +30,7 @@ export const LiveTranscript = memo(function LiveTranscript({ history, opening, p
         </div>}
         {history.map((item) => <article key={item.id} className={`neb-live-turn neb-live-turn-${item.role}`}>
           <header><strong>{item.role === 'neb' ? 'NEB' : 'Interlocutore'}</strong><time>{liveTimestamp(item.atMs)}</time>{item.partial && <span className="neb-live-partial">Interrotto · parziale</span>}</header>
-          <p dir="auto">{item.text}</p>
+          <p dir="auto">{item.role === 'neb' ? stripVocalTags(item.text) : item.text}</p>
         </article>)}
         {preparing && <div className="neb-live-preparing" role="status"><span /><span /><span /><small>{phase === 'thinking' ? 'NEB prepara la risposta' : 'La tua voce sta arrivando'}</small></div>}
       </div>

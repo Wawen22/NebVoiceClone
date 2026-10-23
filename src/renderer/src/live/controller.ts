@@ -246,6 +246,7 @@ export class LiveController {
     }
     try {
       const result = await this.dependencies.decide({ requestId: `live-${session}-${token}`, profile: { ...this.profile }, background: this.config.background, persona: this.config.persona,
+        ...(this.config.speaker ? { speaker: { ...this.config.speaker } } : {}),
         ...(this.config.s2s ? { s2s: { ...this.config.s2s, elapsedSeconds: Math.max(0, (this.dependencies.now() - this.snapshot.startedAt) / 1000), userTurns: this.snapshot.history.filter(item => item.role === 'neb').length } } : {}),
         history: this.snapshot.history.filter((item) => visualOnly || item.id !== this.remoteTurnId).slice(-60).map(({ role, text, partial }) => ({ role, text, ...(partial ? { partial: true } : {}) })), ...(opening ? { opening: true } : visualOnly ? { visualOnly: true } : { audioPcm: pcm }), ...(endOfTurn ? { endOfTurn: true } : {}), ...(this.snapshot.materials.length ? { materials: [...this.snapshot.materials] } : {}) }, operation.signal, onText)
       if (session !== this.session) return
