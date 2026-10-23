@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Clipboard, Download, ImagePlus, LoaderCircle, Pause, Play, Plus, Square, Trash2, Upload, X } from 'lucide-react'
 import { SpeakingIndicator } from './SpeakingIndicator'
-import { applyScenarioExtraction, guidedReference, newReviewSession, parseReviewSession, scenarioOverrides, targetMinutes, turnRange, type ReviewRequest, type ReviewSession, type ReviewStage, type ScenarioField, type Subject } from '../../../shared/s2sReview'
+import { applyScenarioExtraction, estimatedTurns, guidedReference, newReviewSession, scenarioNumbersProblem, parseReviewSession, scenarioOverrides, targetMinutes, turnRange, type ReviewRequest, type ReviewSession, type ReviewStage, type ScenarioField, type Subject } from '../../../shared/s2sReview'
 import type { LiveConfig } from '../../../shared/live'
 import type { LiveImageData } from '../../../shared/liveMaterials'
 import type { LiveConversation } from './useLiveConversation'
@@ -27,7 +27,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
   const [audioOpen, setAudioOpen] = useState(false), [turn, setTurn] = useState(1), [now, setNow] = useState(performance.now())
   const [replace, setReplace] = useState(false)
   const [extractionStatus, setExtractionStatus] = useState('')
-  const mounted = useRef(true), request = useRef<string | null>(null), subjectRef = useRef<Subject | null>(null)
+  const mounted = useRef(true), request = useRef<string | null>(null), subjectRef = useRef<Subject | null>(null), saveError = useRef('')
   const frames = useRef<Uint8Array[]>([]), capture = useRef({ bytes: 0, sequence: -1, captureId: '', segmentAt: 0, warning: '' })
   const currentLive = useRef(live); currentLive.current = live
   const imageInput = useRef<HTMLInputElement>(null), audioInput = useRef<HTMLInputElement>(null)
@@ -46,8 +46,13 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
   function patch(p: Partial<ReviewSession>): void { if (request.current) return; update(s => ({ ...s, ...p, ...(p.report === null && s.stage === 'result' && !p.stage ? { stage: 'evidence' as const } : {}) })) }
   function patchRun(model: Subject, p: Partial<ReviewSession['runs']['A']>): void { if (request.current) return; update(s => ({ ...s, report: null, ...(s.stage === 'result' ? { stage: 'evidence' as const } : {}), runs: { ...s.runs, [model]: { ...s.runs[model], ...p } } })) }
   function editScenario(p: Partial<Pick<ReviewSession, ScenarioField>>): void {
-    const overrides = [...new Set([...scenarioOverrides(state.current), ...Object.keys(p) as ScenarioField[]])]
-    patch({ ...p, scenarioOverrides: overrides, ...('minMinutes' in p || 'maxMinutes' in p ? { durationSource: 'manual' as const } : {}), plan: '', openingText: '', confirmed: false })
+    const previous = scenarioOverrides(state.current)
+    const overrides = [...new Set([...previous, ...Object.keys(p) as ScenarioField[]])]
+    const duration = 'minMinutes' in p || 'maxMinutes' in p
+    // Turns follow the duration until the user types their own value.
+    const merged = { ...state.current, ...p }
+    const turns = duration && !previous.includes('targetTurns') && !scenarioNumbersProblem({ ...merged, targetTurns: 1 }) ? { targetTurns: estimatedTurns(merged) } : {}
+    patch({ ...p, ...turns, scenarioOverrides: overrides, ...(duration ? { durationSource: 'manual' as const } : {}), plan: '', openingText: '', confirmed: false })
   }
   function flushAudio(): void {
     const model = subjectRef.current
@@ -68,8 +73,10 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
   useEffect(() => () => { mounted.current = false; if (request.current) void window.neb.cancelS2SReview(request.current).catch(() => undefined) }, [])
   useEffect(() => {
     if (!loaded || !saveEnabled) return
+    // Half-typed numbers are expected while editing: wait for a valid value instead of failing the save.
+    if (scenarioNumbersProblem(session)) { setSaveState('Non ancora salvato: completa minuti e turni'); return }
     setSaveState('Salvataggio…')
-    const timer = setTimeout(() => { void window.neb.saveS2SReview(session).then(() => { if (mounted.current && state.current.updatedAt === session.updatedAt) setSaveState('Salvato sul dispositivo') }).catch(e => { if (mounted.current) { setSaveState('Salvataggio non riuscito'); setError(message(e)) } }) }, 800)
+    const timer = setTimeout(() => { void window.neb.saveS2SReview(session).then(() => { if (mounted.current && state.current.updatedAt === session.updatedAt) { setSaveState('Salvato sul dispositivo'); setError(current => current === saveError.current ? '' : current) } }).catch(e => { if (mounted.current) { setSaveState('Salvataggio non riuscito'); saveError.current = message(e); setError(saveError.current) } }) }, 800)
     return () => clearTimeout(timer)
   }, [loaded, saveEnabled, session])
   useEffect(() => { if (!subject) return; const timer = setInterval(() => setNow(performance.now()), 1000); return () => clearInterval(timer) }, [subject])
@@ -195,6 +202,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
             <label>What to do<textarea aria-label="What to do" rows={3} maxLength={20000} value={session.whatToDo} onChange={e => editScenario({ whatToDo: e.target.value })} placeholder="Compilato dallo screenshot, oppure inserisci le istruzioni." /></label>
             <label>Skills tested<input maxLength={8000} value={session.skills} onChange={e => editScenario({ skills: e.target.value })} placeholder="Competenze da testare, se non incluse nello screenshot" /></label>
             <div className="s2s-duration"><label>Minuti minimi<input type="number" min={1} max={60} value={session.minMinutes} onChange={e => editScenario({ minMinutes: Number(e.target.value) })} /></label><label>Minuti massimi<input type="number" min={session.minMinutes} max={60} value={session.maxMinutes} onChange={e => editScenario({ maxMinutes: Number(e.target.value) })} /></label><label>Turni utente indicativi<input type="number" min={1} max={100} value={session.targetTurns} onChange={e => editScenario({ targetTurns: Number(e.target.value) })} /></label></div>
+            {scenarioNumbersProblem(session) && <p className="s2s-warning" role="status">{scenarioNumbersProblem(session)}</p>}
             <p className="s2s-hint">Obiettivo: <strong>{targetMinutes(session)} minuti per modello</strong>. I turni sono un riferimento, non un minimo ufficiale. I minuti vengono estratti dallo scenario; se modifichi questi campi avranno precedenza.</p>
             <details><summary>Opzioni della UI attuale (facoltative)</summary><label>Dimensioni, etichette e severity disponibili<textarea rows={3} maxLength={12000} value={session.uiOptions} onChange={e => patch({ uiOptions: e.target.value })} placeholder="Incolla le opzioni effettivamente disponibili; altrimenti le proposte andranno verificate." /></label></details>
           </fieldset>

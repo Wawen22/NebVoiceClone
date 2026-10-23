@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyScenarioExtraction, newReviewSession, parseReviewRequest, parseReviewSession, parseScenarioExtraction, targetMinutes, turnRange, type ScenarioExtraction } from './s2sReview'
+import { applyScenarioExtraction, estimatedTurns, newReviewSession, scenarioNumbersProblem, parseReviewRequest, parseReviewSession, parseScenarioExtraction, targetMinutes, turnRange, type ScenarioExtraction } from './s2sReview'
 import { parseLiveConfig, DEFAULT_LIVE_CONFIG, parseLiveTurnRequest } from './live'
 
 describe('S2S workflow boundaries', () => {
@@ -39,11 +39,20 @@ describe('S2S workflow boundaries', () => {
 
 describe('screenshot form filling', () => {
   const fields: ScenarioExtraction = { scenario: 'Comprensione del testo · Italiano', whatToDo: 'Riassumi il brano e chiedi aiuto.', skills: 'Metodo socratico', minMinutes: 5, maxMinutes: 8, targetTurns: null, warnings: [] }
-  it('fills visible fields and midpoint without inventing a turn requirement or advancing', () => {
+  it('fills visible fields and midpoint, estimating unstated turns from the duration without advancing', () => {
     const session = applyScenarioExtraction(newReviewSession(), fields)
-    expect(session).toMatchObject({ stage: 'scenario', scenario: fields.scenario, whatToDo: fields.whatToDo, skills: fields.skills, minMinutes: 5, maxMinutes: 8, targetTurns: 10, confirmed: false })
+    expect(session).toMatchObject({ stage: 'scenario', scenario: fields.scenario, whatToDo: fields.whatToDo, skills: fields.skills, minMinutes: 5, maxMinutes: 8, targetTurns: 8, confirmed: false })
     expect(targetMinutes(session)).toBe(6.5)
-    expect(session.scenarioExtractionWarnings?.join(' ')).toContain('turni utente')
+    expect(session.scenarioExtractionWarnings?.join(' ')).toContain('stimati 8 dalla durata')
+    expect(applyScenarioExtraction(newReviewSession(), { ...fields, minMinutes: 5, maxMinutes: 5 }).targetTurns).toBe(6)
+    expect(applyScenarioExtraction(newReviewSession(), { ...fields, targetTurns: 12 }).targetTurns).toBe(12)
+    expect(estimatedTurns({ minMinutes: 1, maxMinutes: 1 })).toBe(3)
+  })
+  it('names the field to fix instead of saving half-typed numbers', () => {
+    expect(scenarioNumbersProblem({ minMinutes: 5, maxMinutes: 5, targetTurns: 6 })).toBe('')
+    expect(scenarioNumbersProblem({ minMinutes: 0, maxMinutes: 5, targetTurns: 6 })).toContain('minuti minimi')
+    expect(scenarioNumbersProblem({ minMinutes: 5, maxMinutes: 1, targetTurns: 6 })).toContain('minuti massimi')
+    expect(scenarioNumbersProblem({ minMinutes: 5, maxMinutes: 8, targetTurns: 0 })).toContain('turni utente')
   })
   it('preserves explicit manual edits including cleared text and durations', () => {
     const original = { ...newReviewSession(), whatToDo: '', minMinutes: 6, maxMinutes: 9, durationSource: 'manual' as const, scenarioOverrides: ['whatToDo', 'minMinutes', 'maxMinutes'] as const }

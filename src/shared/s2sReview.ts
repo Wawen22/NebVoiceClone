@@ -34,6 +34,16 @@ export interface S2SReviewApi {
 export function emptyReviewRun(): ReviewRun { return { history: [], audio: [], notes: '', screenshots: [], durationMs: 0, captureWarning: '', finished: false } }
 export function newReviewSession(): ReviewSession { return { schemaVersion: 1, id: crypto.randomUUID(), updatedAt: new Date().toISOString(), stage: 'scenario', scenario: '', whatToDo: '', skills: '', minMinutes: 5, maxMinutes: 15, durationSource: 'scenario', targetTurns: 10, uiOptions: '', scenarioImages: [], scenarioOverrides: [], scenarioExtractionWarnings: [], plan: '', openingText: '', confirmed: false, notes: '', runs: { A: emptyReviewRun(), B: emptyReviewRun() }, report: null, model: S2S_REVIEW_MODEL, costUsd: 0 } }
 export function targetMinutes(session: Pick<ReviewSession, 'minMinutes' | 'maxMinutes'>): number { return (session.minMinutes + session.maxMinutes) / 2 }
+/** User turns to aim for when the task states none: about 1.2 per minute, from real guided runs. */
+export function estimatedTurns(session: Pick<ReviewSession, 'minMinutes' | 'maxMinutes'>): number { return Math.max(3, Math.min(100, Math.round(targetMinutes(session) * 1.2))) }
+/** Why the editable duration/turn fields cannot be saved yet, or '' when they can. */
+export function scenarioNumbersProblem(session: Pick<ReviewSession, 'minMinutes' | 'maxMinutes' | 'targetTurns'>): string {
+  const { minMinutes: min, maxMinutes: max, targetTurns: turns } = session
+  if (!Number.isFinite(min) || min < 1 || min > 60) return 'I minuti minimi devono essere tra 1 e 60.'
+  if (!Number.isFinite(max) || max < min || max > 60) return 'I minuti massimi devono essere tra il minimo e 60.'
+  if (!Number.isInteger(turns) || turns < 1 || turns > 100) return 'I turni utente devono essere un numero intero tra 1 e 100.'
+  return ''
+}
 export function turnRange(aTurns: number, fallback: number): [number, number] { return aTurns ? [Math.max(1, aTurns - 3), aTurns + 3] : [Math.max(1, fallback - 2), fallback + 2] }
 function obj(v: unknown): Record<string, unknown> { if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('Dati S2S non validi.'); return v as Record<string, unknown> }
 function txt(v: unknown, max = 20000): string { if (typeof v !== 'string' || v.length > max) throw new Error('Testo S2S mancante o troppo lungo.'); return v }
@@ -71,8 +81,11 @@ export function applyScenarioExtraction(session: ReviewSession, extraction: Scen
   else warnings.push('Durata incompleta: inserisci manualmente minimo e massimo. I valori precedenti sono stati mantenuti.')
   if (overrides.includes('targetTurns')) preserved.push(labels.targetTurns)
   else if (extraction.targetTurns !== null) next.targetTurns = extraction.targetTurns
-  else missing.push(labels.targetTurns)
-  if (missing.length) warnings.push(`Non leggibili o non indicati: ${missing.join(', ')}. I valori precedenti restano invariati; i turni indicativi non sono un minimo ufficiale.`)
+  else {
+    next.targetTurns = estimatedTurns(next)
+    warnings.push(`Turni utente non indicati: stimati ${next.targetTurns} dalla durata (circa 1,2 al minuto). Sono un riferimento, non un minimo ufficiale.`)
+  }
+  if (missing.length) warnings.push(`Non leggibili o non indicati: ${missing.join(', ')}. I valori precedenti restano invariati.`)
   if (preserved.length) warnings.push(`Modifiche manuali mantenute: ${preserved.join(', ')}.`)
   return { ...next, scenarioOverrides: overrides, scenarioExtractionWarnings: warnings, confirmed: false, plan: '', openingText: '', report: null }
 }
