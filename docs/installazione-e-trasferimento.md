@@ -1,14 +1,16 @@
-# Installazione e trasferimento — NEB Voice Console 0.3.8
+# Installazione e trasferimento — NEB Voice Console 0.3.9
 
 ## Installazione su Windows
 
-Esegui `NEB-Voice-Console-Setup-0.3.8.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
+Esegui `NEB-Voice-Console-Setup-0.3.9.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
 
 L'installer non contiene chiavi API, registrazioni personali o impostazioni. Non è firmato con un certificato di distribuzione; Windows può mostrare un avviso di autore sconosciuto.
 
 ## Aggiornare da una versione precedente
 
 Chiudi NEB ed esegui il nuovo installer: impostazioni, chiavi e voci in `%APPDATA%\neb-voice-console` restano. Se arrivi dalla 0.3.6 o precedente, l'installer aggiorna anche l'estensione del browser: dopo l'installazione apri `edge://extensions` o `chrome://extensions` e premi **Ricarica** sull'estensione NEB. Se l'estensione è caricata da un'altra cartella, caricala da `resources\browser-extension` dell'installazione e salva di nuovo il suo ID in NEB Live.
+
+Novità della 0.3.9: in NEB Live una barra mostra con le onde chi sta parlando; NEB risponde in modo più breve e umano, con esitazioni dosate e, con Gemini, qualche sospiro o risata; in Impostazioni → passo 3 puoi indicare se la voce è di un uomo o di una donna; in S2S guidato Model B segue la stessa traiettoria di Model A; nuova pausa Istantanea (1 secondo).
 
 Novità della 0.3.8: i testi lunghi in Console vengono generati un paragrafo alla volta nello stesso audio, senza più il limite di 3 minuti; il limite resta solo con l'avatar attivo e la Console avvisa prima di iniziare se il testo lo supera.
 
