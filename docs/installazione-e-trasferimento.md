@@ -72,4 +72,4 @@ Questa versione mantiene **una voce personale per chiave**. Una nuova clonazione
 
 ## Per lo sviluppo
 
-Da Windows, dopo la sincronizzazione dei sorgenti e l'installazione delle dipendenze (`npm ci`), `npm run dist:win` produce l'installer in `dist`. `npm run pack:win` produce la cartella verificabile `dist\win-unpacked`. Per l'app di sviluppo continua a usare `scripts\run-windows.ps1` da Windows PowerShell.
+Da Windows PowerShell esegui `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\distribution\build-installer.ps1`. Lo script copia i sorgenti (senza `.env.local`) in `%LOCALAPPDATA%\NEBVoiceConsole\package-<versione>`, installa le dipendenze, esegue test e controllo dei tipi, crea l'installer e lo verifica con `smoke-package.mjs`. Il risultato è in `%LOCALAPPDATA%\NEBVoiceConsole\release-<versione>`; con `-Kit <cartella>` copia anche installer, script di trasferimento e `LEGGIMI.md` nella cartella indicata. Prima aggiorna la versione in `package.json` e `package-lock.json`. `npm run pack:win` produce la cartella verificabile `dist\win-unpacked`. Per l'app di sviluppo continua a usare `scripts\run-windows.ps1` da Windows PowerShell.
