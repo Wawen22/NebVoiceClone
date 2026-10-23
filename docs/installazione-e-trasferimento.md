@@ -1,14 +1,16 @@
-# Installazione e trasferimento — NEB Voice Console 0.3.10
+# Installazione e trasferimento — NEB Voice Console 0.3.11
 
 ## Installazione su Windows
 
-Esegui `NEB-Voice-Console-Setup-0.3.10.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
+Esegui `NEB-Voice-Console-Setup-0.3.11.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
 
 L'installer non contiene chiavi API, registrazioni personali o impostazioni. Non è firmato con un certificato di distribuzione; Windows può mostrare un avviso di autore sconosciuto.
 
 ## Aggiornare da una versione precedente
 
 Chiudi NEB ed esegui il nuovo installer: impostazioni, chiavi e voci in `%APPDATA%\neb-voice-console` restano. Se arrivi dalla 0.3.6 o precedente, l'installer aggiorna anche l'estensione del browser: dopo l'installazione apri `edge://extensions` o `chrome://extensions` e premi **Ricarica** sull'estensione NEB. Se l'estensione è caricata da un'altra cartella, caricala da `resources\browser-extension` dell'installazione e salva di nuovo il suo ID in NEB Live.
+
+Novità della 0.3.11: in S2S guidato puoi tornare a Model A anche dopo averlo terminato, rileggere la conversazione e, se serve, riavviarla con conferma (Model B, che ne segue la traccia, viene azzerato se era già stato fatto); lo stesso vale per Model B dalle Evidenze.
 
 Novità della 0.3.10: in S2S guidato, se lo screenshot non indica i turni utente, vengono stimati dalla durata (circa 1,2 al minuto) e si aggiornano quando cambi i minuti, finché non li modifichi a mano; mentre scrivi nei campi numerici non compare più l'errore "Numero S2S fuori intervallo".
 
