@@ -1,14 +1,16 @@
-# Installazione e trasferimento — NEB Voice Console 0.3.13
+# Installazione e trasferimento — NEB Voice Console 0.3.14
 
 ## Installazione su Windows
 
-Esegui `NEB-Voice-Console-Setup-0.3.13.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
+Esegui `NEB-Voice-Console-Setup-0.3.14.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
 
 L'installer non contiene chiavi API, registrazioni personali o impostazioni. Non è firmato con un certificato di distribuzione; Windows può mostrare un avviso di autore sconosciuto.
 
 ## Aggiornare da una versione precedente
 
 Chiudi NEB ed esegui il nuovo installer: impostazioni, chiavi e voci in `%APPDATA%\neb-voice-console` restano. Se arrivi dalla 0.3.6 o precedente, l'installer aggiorna anche l'estensione del browser: dopo l'installazione apri `edge://extensions` o `chrome://extensions` e premi **Ricarica** sull'estensione NEB. Se l'estensione è caricata da un'altra cartella, caricala da `resources\browser-extension` dell'installazione e salva di nuovo il suo ID in NEB Live.
+
+Novità della 0.3.14: in S2S guidato puoi scrivere una battuta sotto la trascrizione e premere **Di’ ora**: NEB la dice subito, parola per parola, anche interrompendo il modello. Corretto anche un difetto per cui il genere della voce e i suoni non verbali non arrivavano a NEB Live.
 
 Novità della 0.3.13: l’estensione del browser non mostra più l’errore "Extension context invalidated" dopo essere stata ricaricata o aggiornata. Dopo l’installazione premi **Ricarica** sull’estensione NEB in `chrome://extensions` o `edge://extensions` e ricarica le schede S2S già aperte.
 
