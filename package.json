@@ -1,6 +1,6 @@
 {
   "name": "neb-voice-console",
-  "version": "0.3.11",
+  "version": "0.3.12",
   "private": true,
   "description": "Manually controlled desktop voice console",
   "author": "NEB",
