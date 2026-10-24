@@ -54,8 +54,8 @@ export function registerIpc(
     const operation = { id: request.requestId, controller: new AbortController() }
     activeReview = operation
     try {
-      // The plan writes NEB's first-person lines, so it needs the gender of the voice that will say them.
-      const speakerGender = request.operation === 'plan' ? activeVoiceGender(await readSettings()) : undefined
+      // The plan writes NEB's lines in that gender; the analysis checks how the model addressed that voice.
+      const speakerGender = request.operation === 'plan' || request.operation === 'analyze' ? activeVoiceGender(await readSettings()) : undefined
       return await runS2SReview(request, { signal: operation.controller.signal, ...(speakerGender ? { speakerGender } : {}) })
     }
     finally { if (activeReview === operation) activeReview = null }

@@ -140,6 +140,17 @@ it('gives the A/B analysis the full output budget, playbook options and real tur
   expect(limitations).not.toContain('Utility — Model A preferred')
   expect(result.report?.clusters[0].needsVerification).toBe(true)
 })
+it('uses the official onboarding cluster names and checks how the model addressed the user voice', async () => {
+  let body = ''
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { body = String(init.body); return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(keyed) } }] })) })
+  await runS2SReview({ requestId: 'analyze', operation: 'analyze', session: finishedSession() }, { apiKey: 'fixture', speakerGender: 'F' })
+  const payload = JSON.parse(body) as { messages: { content: unknown }[]; response_format: { json_schema: { schema: { properties: { clusters: { items: { properties: { label: { enum: string[] } } } } } } } } }
+  const labels = payload.response_format.json_schema.schema.properties.clusters.items.properties.label.enum
+  expect(labels).toEqual(expect.arrayContaining(['Instruction Following Quality', 'Anthropomorphism', 'Not Locally Relevant', 'Wrong Gender', 'Looping / LLMism', 'Bad ASR / Misunderstanding']))
+  expect(labels).not.toContain('Model Refusals')
+  expect(payload.messages[0].content).toContain('ONBOARDING UFFICIALE AETHER S2S')
+  expect(JSON.stringify(payload.messages[1].content)).toContain('\\"speakerGender\\":\\"F\\"')
+})
 it('reports how a twice cut-off analysis spent its tokens', async () => {
   vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '' } }], usage: { completion_tokens: 64000, completion_tokens_details: { reasoning_tokens: 63000 } } })))
   await expect(runS2SReview({ requestId: 'a', operation: 'analyze', session: finishedSession() }, { apiKey: 'fixture' })).rejects.toThrow('64000 token generati, 63000 di ragionamento')

@@ -559,4 +559,5 @@ it('steers Model B along the trajectory NEB set with Model A', async () => {
   expect(payload.messages[0].content).toContain("Non rivolgerti all'altro con il titolo")
   expect(JSON.parse(payload.messages[1].content as string).s2s.reference).toBe(reference)
   expect(payload.messages[0].content).toContain('DURATA MASSIMA')
+  expect(payload.messages[0].content).toContain('LINGUA DEL MODELLO')
 })
