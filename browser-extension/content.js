@@ -6,13 +6,25 @@
   let field = null
   let armed = false
   let associated = false
+  let heartbeatTimer = null
+  // After the extension is reloaded or updated, this old script keeps running in open tabs, but
+  // its runtime is gone: sendMessage then throws "Extension context invalidated". Stop quietly.
+  const contextLost = () => !chrome.runtime?.id
+  const stop = () => { if (heartbeatTimer !== null) { clearInterval(heartbeatTimer); heartbeatTimer = null } }
+  const send = (message) => {
+    if (contextLost()) { stop(); return }
+    try {
+      // The background replies to nothing, so an ordinary rejection is expected: only a lost context stops the timer.
+      chrome.runtime.sendMessage(message).catch(() => { if (contextLost()) stop() })
+    } catch { stop() }
+  }
   // focus, url and field only matter while typing is armed; audio keeps listening in the same document.
   const invalidate = (reason = 'destination') => {
     const insertionOnly = ['focus', 'url', 'field'].includes(reason)
     if (insertionOnly ? armed : armed || associated) {
       if (reason !== 'focus') armed = false
       if (!insertionOnly) associated = false
-      chrome.runtime.sendMessage({ kind: 'invalidated', reason, documentId, url }).catch(() => undefined)
+      send({ kind: 'invalidated', reason, documentId, url })
     }
   }
   function snapshot(message) {
@@ -76,11 +88,10 @@
     }
   }).observe(document, { childList: true, subtree: true })
   if (typeof setInterval === 'function') {
-    setInterval(() => {
+    heartbeatTimer = setInterval(() => {
+      if (contextLost()) { stop(); return }
       if (armed && location.href !== url) invalidate('url')
-      if (associated) {
-        chrome.runtime.sendMessage({ kind: 'heartbeat' }).catch(() => undefined)
-      }
+      if (associated) send({ kind: 'heartbeat' })
     }, 10000)
   }
 })()

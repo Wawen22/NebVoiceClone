@@ -9,22 +9,24 @@ function page(count = 1, href = 'http://localhost/demo') {
   let mutation!: () => void
   let heartbeat!: () => void
   let identity = 0
+  const cleared: unknown[] = []
+  const runtime: { id?: string; onMessage: unknown; sendMessage: (value: unknown) => Promise<void> } = { id: 'neb-extension', onMessage: { addListener: (fn: typeof listener) => { listener = fn } }, sendMessage: async (value: unknown) => { invalidations.push(value) } }
   const location = { href }
   const events: Record<string, () => void> = {}
   const field = { value: '', disabled: false, readOnly: false, isConnected: true, selectionStart: 0, selectionEnd: 0, scrollHeight: 500, scrollTop: 0, getClientRects: () => [1], scrollIntoView: () => undefined, focus: () => { document.activeElement = field }, setSelectionRange: (start: number, end: number) => { field.selectionStart = start; field.selectionEnd = end } }
   const document = { activeElement: field, visibilityState: 'visible', hasFocus: () => true, querySelectorAll: () => count === 1 ? [replacements ? { ...field } : field] : Array(count).fill(field), addEventListener: () => undefined }
   runInNewContext(readFileSync(new URL('../../../browser-extension/content.js', import.meta.url), 'utf8'), {
     document, location, crypto: { randomUUID: () => 'document-' + (++identity) },
-    chrome: { runtime: { onMessage: { addListener: (fn: typeof listener) => { listener = fn } }, sendMessage: async (value: unknown) => { invalidations.push(value) } } },
+    chrome: { runtime },
     MutationObserver: class { constructor(fn: () => void) { mutation = fn } observe() {} }, addEventListener: (name: string, fn: () => void) => { events[name] = fn },
-    setInterval: (fn: () => void) => { heartbeat = fn; return 0 as unknown as NodeJS.Timeout }, clearInterval: () => undefined
+    setInterval: (fn: () => void) => { heartbeat = fn; return 7 as unknown as NodeJS.Timeout }, clearInterval: (timer: unknown) => { cleared.push(timer) }
   })
   const send = (message: Record<string, unknown>): Record<string, unknown> => {
     let value: unknown
     listener(message, {}, (reply) => { value = reply })
     return value as Record<string, unknown>
   }
-  return { send, field, invalidations, location, tick: () => heartbeat(), mutate: () => mutation(), event: (name: string) => events[name]?.(), replace: () => { replacements++ } }
+  return { send, field, invalidations, location, runtime, cleared, tick: () => heartbeat(), mutate: () => mutation(), event: (name: string) => events[name]?.(), replace: () => { replacements++ } }
 }
 it('only focuses the unique Rationale, autoscrolls, and never assigns its text', () => {
   const p = page()
@@ -94,4 +96,21 @@ it('stops armed typing when the URL changes', () => {
   p.send({ action: 'prepare', expected: '', documentId: 'document-1', url: 'http://localhost/demo' })
   p.event('popstate')
   expect(p.invalidations).toEqual([{ kind: 'invalidated', reason: 'url', documentId: 'document-1', url: 'http://localhost/demo' }])
+})
+it('stops the heartbeat instead of throwing once the extension context is invalidated', async () => {
+  const reloaded = page(); reloaded.send({ action: 'associate' })
+  delete reloaded.runtime.id
+  reloaded.runtime.sendMessage = () => { throw new Error('Extension context invalidated.') }
+  expect(() => reloaded.tick()).not.toThrow()
+  expect(() => reloaded.event('pagehide')).not.toThrow()
+  expect(reloaded.cleared).toEqual([7])
+  const throwing = page(); throwing.send({ action: 'associate' })
+  throwing.runtime.sendMessage = () => { throw new Error('Extension context invalidated.') }
+  expect(() => throwing.tick()).not.toThrow()
+  expect(throwing.cleared).toEqual([7])
+  // The background never replies to a heartbeat, so a plain rejection keeps the timer running.
+  const alive = page(); alive.send({ action: 'associate' })
+  alive.runtime.sendMessage = async () => { throw new Error('The message port closed before a response was received.') }
+  alive.tick(); await Promise.resolve(); await Promise.resolve()
+  expect(alive.cleared).toEqual([])
 })
