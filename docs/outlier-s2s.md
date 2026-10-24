@@ -16,7 +16,7 @@ I progetti e la velocità sono salvati localmente. Rationale e indicatore Model 
 1. Avvia la versione nativa Windows. Se un'altra istanza NEB usa Ctrl+Alt+S, chiudila e riavvia questa versione.
 2. In Outlier → S2S apri Configura il collegamento Edge e premi Apri cartella estensione.
 3. Apri edge://extensions, attiva modalità sviluppatore, scegli Carica decompressa e seleziona quella cartella.
-4. Copia l'ID dell'estensione nella configurazione NEB e premi Configura host Windows. L'host è compilato con Windows PowerShell e registrato per l'utente corrente, senza amministratore.
+4. Premi Salva host: l'ID dell'estensione è fisso (`fnikhbndjnnjmgenicenaeeelgnnilea`) e già inserito. L'host è compilato con Windows PowerShell e registrato per l'utente corrente, senza amministratore.
 5. Per una demo aperta come file locale abilita Consenti accesso agli URL dei file nei dettagli dell'estensione.
 6. Con NEB aperto, vai alla scheda S2S, premi l'icona NEB Outlier e Collega questa scheda. Rimani in Edge fino alla conferma dell'associazione in NEB: la finestra Windows visibile viene verificata e memorizzata.
 7. In NEB controlla titolo e URL, prepara almeno 100 caratteri e premi Avvia inserimento. Il campo iniziale deve essere vuoto.

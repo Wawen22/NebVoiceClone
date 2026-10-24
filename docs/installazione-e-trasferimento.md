@@ -80,7 +80,7 @@ Le voci Gemini rimangono sul progetto Google originale: il trasferimento conserv
 ## Da riconfigurare sul nuovo PC
 
 - **Audio:** cuffie, microfono e cavo virtuale hanno ID diversi. L'uscita Console viene riportata al dispositivo predefinito. Installa l'eventuale VB-CABLE e seleziona i dispositivi corretti anche in NEB Live e nel browser.
-- **Outlier / Edge:** carica l'estensione dalla cartella `resources\browser-extension` dell'installazione e configura il collegamento dall'app con l'ID dell'estensione. L'installer include sorgente e script del Native Host; NEB lo compila e registra sul nuovo PC. La connessione e i token della macchina precedente non sono trasferiti.
+- **Outlier / Edge:** carica l'estensione dalla cartella `resources\browser-extension` dell'installazione e configura il collegamento dall'app con **Salva host**: l'ID dell'estensione è fisso e già inserito. L'installer include sorgente e script del Native Host; NEB lo compila e registra sul nuovo PC. La connessione e i token della macchina precedente non sono trasferiti.
 - **OBS:** installa OBS e il cavo virtuale se li usi; configura scena, sorgente browser e webcam virtuale. Il backup non installa driver o programmi esterni e non esporta i profili OBS.
 - I file audio originali sul disco, i documenti esterni, le conversazioni non salvate, i cookie e gli accessi ai siti web non sono inclusi. Il riferimento Fish salvato nell'app è incluso.
 

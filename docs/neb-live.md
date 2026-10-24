@@ -21,10 +21,14 @@ quale appartiene la tua voce personale.
 2. Ricarica l'estensione esistente in `edge://extensions` oppure carica la cartella
    indicata da **Apri cartella estensione** in Chrome, con modalità sviluppatore.
    L'estensione ora si chiama **NEB Browser Connector**.
-3. Se usi Chrome per la prima volta, copia l'ID dell'estensione e premi
-   **Salva host per Edge e Chrome**. La configurazione registra il connettore nei
-   due browser. Una sola istanza/ID è configurata alla volta: se gli ID differiscono
-   tra browser, salva quello del browser che stai usando.
+3. Premi **Salva host per Edge e Chrome**: l'ID dell'estensione è fisso
+   (`fnikhbndjnnjmgenicenaeeelgnnilea`) e già inserito. È lo stesso in Edge, in
+   Chrome e su ogni PC, da qualunque cartella carichi l'estensione. La
+   configurazione registra il connettore nei due browser. Se avevi caricato
+   l'estensione prima dell'ID fisso, rimuovila dal browser, caricala di nuovo e
+   salva l'host. Se il PC aziendale blocca le estensioni ("bloccata
+   dall'amministratore"), chiedi all'IT di aggiungere questo ID alla policy
+   `ExtensionInstallAllowlist` di Chrome.
 4. Sul sito della conversazione, apri il popup NEB e premi **Collega questa scheda**,
    poi **Ascolta questa scheda**. L'ascolto richiede quel clic; non viene avviato
    automaticamente da NEB.

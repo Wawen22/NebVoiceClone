@@ -24,6 +24,8 @@ export interface InsertionRequest {
   thinkingPauses?: boolean
   simulateTypos?: boolean
 }
+// The "key" in browser-extension/manifest.json fixes this ID in every folder and browser.
+export const NEB_EXTENSION_ID = 'fnikhbndjnnjmgenicenaeeelgnnilea'
 export interface OutlierSetup { extensionPath: string; installed: boolean; extensionId: string | null }
 export interface OutlierApi {
   getOutlierData(): Promise<OutlierData>

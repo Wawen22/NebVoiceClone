@@ -18,7 +18,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen
 } from 'lucide-react'
-import type { OutlierProject } from '../../../shared/outlier'
+import { NEB_EXTENSION_ID, type OutlierProject } from '../../../shared/outlier'
 import type { OutlierWorkspace } from './useOutlierWorkspace'
 
 const AVAILABLE_SPEEDS = [450, 600, 650, 700, 750, 800]
@@ -120,7 +120,7 @@ export function OutlierPage({ workspace: w, voice }: { workspace: OutlierWorkspa
 
   async function install(): Promise<void> {
     setInstalling(true)
-    await w.action(async () => w.setSetup(await window.neb.installOutlierHost(extensionId.trim() || w.setup?.extensionId || '')))
+    await w.action(async () => w.setSetup(await window.neb.installOutlierHost(extensionId.trim() || NEB_EXTENSION_ID)))
     setInstalling(false)
   }
 
@@ -412,12 +412,13 @@ export function OutlierPage({ workspace: w, voice }: { workspace: OutlierWorkspa
                         <ol>
                           <li>Apri <strong>edge://extensions</strong> e abilita la modalità sviluppatore.</li>
                           <li>Carica la cartella decompressa dell’estensione NEB.</li>
-                          <li>Incolla l’ID di 32 lettere e premi Salva host.</li>
+                          <li>Premi Salva host: l’ID fisso dell’estensione è già inserito.</li>
                         </ol>
+                        {w.setup?.extensionId && w.setup.extensionId !== NEB_EXTENSION_ID && <p className="notice">L’host usa ancora l’ID precedente: rimuovi l’estensione dal browser, caricala di nuovo e premi Salva host.</p>}
                         <div className="outlier-setup-actions">
                           <button className="secondary-button compact" onClick={() => void w.action(() => window.neb.openOutlierExtensionFolder())}><FolderOpen size={14} /> Apri cartella</button>
-                          <input className="compact-input" spellCheck={false} autoComplete="off" disabled={disabled} maxLength={32} value={extensionId || w.setup?.extensionId || ''} onChange={(event) => setExtensionId(event.target.value)} placeholder="ID estensione (32 lettere)" />
-                          <button className="secondary-button compact" disabled={disabled || !status?.supported || !/^[a-p]{32}$/.test(extensionId.trim() || w.setup?.extensionId || '')} onClick={() => void install()}>{installing ? '…' : 'Salva host'}</button>
+                          <input className="compact-input" spellCheck={false} autoComplete="off" disabled={disabled} maxLength={32} value={extensionId || NEB_EXTENSION_ID} onChange={(event) => setExtensionId(event.target.value)} placeholder="ID estensione (32 lettere)" />
+                          <button className="secondary-button compact" disabled={disabled || !status?.supported || !/^[a-p]{32}$/.test(extensionId.trim() || NEB_EXTENSION_ID)} onClick={() => void install()}>{installing ? '…' : 'Salva host'}</button>
                         </div>
                       </div>
                     </details>
