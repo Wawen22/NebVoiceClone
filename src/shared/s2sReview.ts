@@ -16,7 +16,7 @@ export interface ReviewUtterance extends LiveHistoryItem { id: string; atMs: num
 export interface ReviewRun { history: ReviewUtterance[]; audio: ReviewAudio[]; notes: string; screenshots: LiveImageData[]; durationMs: number; captureWarning: string; finished: boolean; outline?: string }
 export interface ReviewDimension { name: string; choice: string; reason: string; evidence: string[] }
 export interface ReviewCluster { model: Subject; label: string; severity: string; evidence: string[]; reason: string; needsVerification: boolean }
-export interface ReviewReport { summary: string; dimensions: ReviewDimension[]; taskSuccess: { A: string; B: string; reasonA: string; reasonB: string }; clusters: ReviewCluster[]; rationale: string; limitations: string[]; comparability: string }
+export interface ReviewReport { scenarioType?: string; decisiveDimension?: string; summary: string; dimensions: ReviewDimension[]; taskSuccess: { A: string; B: string; reasonA: string; reasonB: string }; clusters: ReviewCluster[]; rationale: string; limitations: string[]; comparability: string }
 export interface ReviewSession {
   schemaVersion: 1; id: string; updatedAt: string; stage: ReviewStage; scenario: string; whatToDo: string; skills: string;
   minMinutes: number; maxMinutes: number; durationSource?: 'scenario' | 'manual'; targetTurns: number; uiOptions: string; scenarioImages: LiveImageData[];
@@ -138,7 +138,7 @@ export function parseReviewReport(value: unknown): ReviewReport {
   const dimensions = list(v.dimensions, 12, item => { const d = obj(item); return { name: txt(d.name, 120), choice: txt(d.choice, 200), reason: txt(d.reason, 8000), evidence: evidence(d.evidence) } })
   const expected = ['Overall', 'Audio Quality', 'Conversational Dynamics', 'Naturalness / Engagement / Aesthetics', 'Utility']
   if (dimensions.length !== expected.length || expected.some(name => dimensions.filter(d => d.name === name).length !== 1)) throw new Error('Analisi incompleta: devono essere presenti tutte le cinque dimensioni.')
-  return { summary: txt(v.summary, 8000), dimensions, taskSuccess: { A: String(ts.A), B: String(ts.B), reasonA: txt(ts.reasonA, 8000), reasonB: txt(ts.reasonB, 8000) },
+  return { ...(v.scenarioType === undefined ? {} : { scenarioType: txt(v.scenarioType, 40) }), ...(v.decisiveDimension === undefined ? {} : { decisiveDimension: txt(v.decisiveDimension, 120) }), summary: txt(v.summary, 8000), dimensions, taskSuccess: { A: String(ts.A), B: String(ts.B), reasonA: txt(ts.reasonA, 8000), reasonB: txt(ts.reasonB, 8000) },
     clusters: list(v.clusters, 40, item => { const c = obj(item); if (c.model !== 'A' && c.model !== 'B') throw new Error('Cluster senza modello.'); return { model: c.model, label: txt(c.label, 200), severity: txt(c.severity, 200), evidence: evidence(c.evidence), reason: txt(c.reason, 5000), needsVerification: bool(c.needsVerification) } }),
     rationale: txt(v.rationale, 30000), limitations: list(v.limitations, 30, x => txt(x, 3000)), comparability: txt(v.comparability, 8000) }
 }

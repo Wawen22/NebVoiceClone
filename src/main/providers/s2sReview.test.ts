@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { guardReviewEvidence, runS2SReview, S2S_AI_AUTHORIZATION } from './s2sReview'
+import { guardReviewEvidence, reviewConsistencyIssues, runS2SReview, S2S_AI_AUTHORIZATION } from './s2sReview'
 import { newReviewSession, type ReviewReport } from '../../shared/s2sReview'
 import { generateLiveTurn } from './live'
 import { DEFAULT_LIVE_CONFIG } from '../../shared/live'
@@ -99,4 +99,53 @@ it('sends A/B notes, recordings and turn labels only for the requested analysis'
   const result = await runS2SReview({ requestId: 'analyze', operation: 'analyze', session }, { apiKey: 'fixture' })
   expect(body).toContain('Note A'); expect(body).toContain('Note B'); expect(body).toContain('input_audio')
   expect(result.costUsd).toBeNull(); expect(result.report?.dimensions).toHaveLength(5)
+})
+
+function finishedSession() {
+  const session = newReviewSession(); session.confirmed = true; session.plan = 'Piano confermato'
+  for (const subject of ['A', 'B'] as const) {
+    session.runs[subject].finished = true
+    session.runs[subject].history = [{ id: `${subject}-1`, atMs: 0, role: 'neb', text: 'Ciao' }, { id: `${subject}-2`, atMs: 1000, role: 'interlocutor', text: 'Buongiorno' }]
+    session.runs[subject].audio = [{ id: subject, name: subject, format: 'wav', data: 'AAAA', turn: null, startMs: 0, source: 'live' }]
+  }
+  return session
+}
+const keyed = { scenarioType: 'IQ', decisiveDimension: 'Utility', summary: 'Sintesi', comparability: 'Comparabile', limitations: [],
+  dimensions: { overall: { choice: 'Model A', reason: 'Più completo', evidence: ['Turn 2'] }, naturalness: { choice: 'Model B', reason: 'Più caldo', evidence: ['Turn 2'] }, utility: { choice: 'Model A', reason: 'Dati completi', evidence: ['Turn 2'] }, audioQuality: { choice: 'Both good', reason: 'Pulito', evidence: [] }, conversationalDynamics: { choice: 'Tie', reason: 'Turni corretti', evidence: [] } },
+  taskSuccess: { A: 'Pass', B: 'Partial', reasonA: 'Completo', reasonB: 'Manca il prezzo' }, clusters: [{ model: 'B', label: 'Wrong Accent / Variant', severity: 'Minor', evidence: ['Turn 2: "attenti"'], reason: 'Doppia', needsVerification: false }],
+  rationale: 'Overall Preference — Model A preferred: Utility decides.\n\nNaturalness / Engagement / Aesthetics – Model B preferred: warmer.\n\nUtility - Model A preferred: complete.\n\nAudio Quality — Both good: clean.\n\nTask Success — Model B, Partial: no price.' }
+
+it('gives the A/B analysis the full output budget, playbook options and real turn numbers, retrying a cut-off answer', async () => {
+  const bodies: Record<string, unknown>[] = []
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)))
+    return bodies.length === 1
+      ? new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '{"scenarioType":"IQ"' } }], usage: { cost: 0.05, completion_tokens: 64000, completion_tokens_details: { reasoning_tokens: 61000 } } }))
+      : new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(keyed) } }], usage: { cost: 0.04 } }))
+  })
+  const result = await runS2SReview({ requestId: 'analyze', operation: 'analyze', session: finishedSession() }, { apiKey: 'fixture' })
+  expect(bodies.map(b => [b.max_tokens, (b.reasoning as { effort: string }).effort])).toEqual([[64000, 'high'], [64000, 'medium']])
+  const schema = (bodies[0].response_format as { json_schema: { schema: { properties: Record<string, { properties: Record<string, { properties: { choice: { enum: string[] } } }> }> } } }).json_schema.schema
+  expect(schema.properties.dimensions.properties.naturalness.properties.choice.enum).toEqual(['Model A', 'Model B'])
+  expect(schema.properties.dimensions.properties.conversationalDynamics.properties.choice.enum).toEqual(['Model A', 'Model B', 'Tie', 'Skip'])
+  expect(JSON.stringify(bodies[0])).toContain('\\"turn\\":2')
+  expect(JSON.stringify(bodies[0])).toContain('ANALISI A/B SECONDO IL PLAYBOOK v14')
+  expect(result.costUsd).toBeCloseTo(0.09)
+  expect(result.report).toMatchObject({ scenarioType: 'IQ', decisiveDimension: 'Utility' })
+  expect(result.report?.dimensions.map(d => [d.name, d.choice])).toEqual([['Overall', 'Model A'], ['Naturalness / Engagement / Aesthetics', 'Model B'], ['Utility', 'Model A'], ['Audio Quality', 'Preliminare: Both good'], ['Conversational Dynamics', 'Preliminare: Tie']])
+  const limitations = result.report!.limitations.join('\n')
+  expect(limitations).toContain('«Conversational Dynamics — Tie:»')
+  expect(limitations).toContain('«Flagged Error Cluster — Model B, Wrong Accent / Variant:»')
+  expect(limitations).toContain('severity Minor non documentata')
+  expect(limitations).not.toContain('Utility — Model A preferred')
+  expect(result.report?.clusters[0].needsVerification).toBe(true)
+})
+it('reports how a twice cut-off analysis spent its tokens', async () => {
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '' } }], usage: { completion_tokens: 64000, completion_tokens_details: { reasoning_tokens: 63000 } } })))
+  await expect(runS2SReview({ requestId: 'a', operation: 'analyze', session: finishedSession() }, { apiKey: 'fixture' })).rejects.toThrow('64000 token generati, 63000 di ragionamento')
+})
+it('finds no consistency issue when the rationale matches every vote', () => {
+  const matching = { ...report(), dimensions: report().dimensions.map(d => ({ ...d, choice: d.name === 'Overall' || d.name.startsWith('Naturalness') ? 'Model A' : d.name === 'Conversational Dynamics' ? 'Tie' : 'Both good' })), clusters: [], taskSuccess: { A: 'Pass', B: 'Fail', reasonA: '', reasonB: '' },
+    rationale: 'Overall Preference — Model A preferred: x. Naturalness / Engagement / Aesthetics — Model A preferred: x. Utility — Both good: x. Audio Quality — Both good: x. Conversational Dynamics — Tie: x. Task Success — Model B, Fail: x.' }
+  expect(reviewConsistencyIssues(matching)).toEqual([])
 })
