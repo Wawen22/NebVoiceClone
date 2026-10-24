@@ -152,7 +152,8 @@ valgono per la finestra corrente e restano disponibili tra nuove conversazioni;
 non sono salvati nei profili. Il ritardo totale comprende tutte queste fasi. Una pausa
 lunga può essere scambiata per fine turno; brevi intercalari mantengono l'ascolto
 quando Qwen li riconosce come intervento incompleto. Durante NEB, 1,2 secondi di
-parlato remoto continuativo interrompono la risposta; brevi cenni vengono ignorati.
+parlato remoto continuativo interrompono la risposta (2 secondi in S2S guidato, dove il modello
+smette di parlare quando sente l’utente); brevi cenni vengono ignorati.
 I silenzi lunghi, per esempio mentre leggi codice, mantengono l’ascolto attivo
 entro i limiti configurati. Un ritardo nella consegna dei pacchetti inferiore a
 5 secondi non mette in pausa e non viene scambiato per silenzio di fine domanda.
@@ -340,6 +341,6 @@ e provider reali per tutta la durata della conversazione.
 - **Chi sta parlando:** sopra la trascrizione (in S2S guidato al centro dell'intestazione) una barra mostra le onde di NEB a sinistra e dell'interlocutore a destra. Le onde dell'interlocutore seguono il volume reale della scheda; tre puntini indicano che NEB sta preparando la risposta.
 - **Parlato umano:** NEB risponde di norma con 1-3 frasi, apre con una breve reazione spontanea e usa con misura esitazioni come "ehm", "cioè", "beh". Non ripete frasi dei propri turni precedenti.
 - **Suoni non verbali:** con Gemini NEB può inserire al massimo un suono per turno (`<sigh>`, `<laugh>`, `<chuckle>`, `<breath>`, `<gasp>`, `<short pause>`), reso dalla voce come suono vero e nascosto nella trascrizione. Con Fish i tag vengono tolti prima della sintesi.
-- **Genere:** in **Impostazioni → passo 3** indica se la voce è di un uomo o di una donna. NEB Live usa gli accordi corrispondenti in prima persona ("sono stato/stata"). Il genere viaggia con **Esporta/Importa profilo**. Se non è impostato, NEB preferisce formulazioni neutre.
-- **Velocità:** la reazione iniziale va alla voce da sola, così l'audio parte prima mentre Qwen scrive il resto. In **Configura → Audio** c'è anche la pausa **Istantanea (1 secondo)**, valida anche in S2S guidato: risponde prima ma può sovrapporsi a chi fa una pausa a metà frase.
-- **S2S, coerenza A/B:** con Model B NEB riceve la traccia delle proprie battute con Model A e segue la stessa direzione (stessi obiettivi e complicazioni, numero di turni simile) con parole nuove, senza usare elementi inventati da Model A. NEB resta nel ruolo del piano e non usa il proprio titolo per rivolgersi all'altro.
+- **Genere:** in **Impostazioni → passo 3** indica se la voce è di un uomo o di una donna. NEB Live usa gli accordi corrispondenti in prima persona ("sono stato/stata"); se Qwen o il piano usano comunque il genere sbagliato dopo "sono/ero/sarò/sarei" ("mi sono accorto"), il testo viene corretto prima della voce. Il genere viaggia con **Esporta/Importa profilo**. Se non è impostato, NEB preferisce formulazioni neutre.
+- **Continuità:** la voce parte con almeno una frase piena; una reazione breve ("Sì, volentieri!") viaggia insieme alla frase successiva. Da sola lasciava un silenzio mentre si sintetizzava il resto, e il modello S2S lo prendeva per fine turno: rispondeva alla sola reazione e NEB veniva segnato **Interrotto · parziale**. In **Configura → Audio** c'è anche la pausa **Istantanea (1 secondo)**, valida anche in S2S guidato: risponde prima ma può sovrapporsi a chi fa una pausa a metà frase.
+- **S2S, coerenza A/B:** con Model B NEB riceve la traccia degli intenti dei propri turni con Model A e segue la stessa direzione (stessi obiettivi e complicazioni, numero di turni simile) con attacchi e parole diverse, senza usare elementi inventati da Model A. NEB resta nel ruolo del piano e non usa il proprio titolo per rivolgersi all'altro.

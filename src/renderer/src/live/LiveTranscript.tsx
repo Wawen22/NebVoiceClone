@@ -9,7 +9,7 @@ export function liveTimestamp(atMs: number): string {
 }
 
 // The audio meter changes frequently; unchanged history should keep its own render and scroll state.
-export const LiveTranscript = memo(function LiveTranscript({ history, opening, phase, guided = false }: { history: LiveUtterance[]; opening: boolean; phase: LivePhase; guided?: boolean }): React.JSX.Element {
+export const LiveTranscript = memo(function LiveTranscript({ history, opening, phase, guided = false, otherLabel = 'Interlocutore' }: { history: LiveUtterance[]; opening: boolean; phase: LivePhase; guided?: boolean; otherLabel?: string }): React.JSX.Element {
   const viewport = useRef<HTMLDivElement>(null)
   const [following, setFollowing] = useState(true)
   useEffect(() => { if (!history.length) setFollowing(true) }, [history])
@@ -28,8 +28,9 @@ export const LiveTranscript = memo(function LiveTranscript({ history, opening, p
           <p>{guided ? 'Avvia il modello selezionato: NEB aprirà l’interazione seguendo il piano confermato.' : opening ? 'NEB inizierà con un breve saluto, poi ascolterà l’interlocutore.' : 'Avvia quando sei pronto. NEB ascolterà l’interlocutore e risponderà con la tua voce.'}</p>
           <small>{guided ? 'Collega la scheda S2S e verifica audio e modello prima di avviare.' : 'Scegli il profilo qui sopra. Puoi personalizzarlo da Configura.'}</small>
         </div>}
-        {history.map((item) => <article key={item.id} className={`neb-live-turn neb-live-turn-${item.role}`}>
-          <header><strong>{item.role === 'neb' ? 'NEB' : 'Interlocutore'}</strong><time>{liveTimestamp(item.atMs)}</time>{item.partial && <span className="neb-live-partial">Interrotto · parziale</span>}</header>
+        {history.map((item, index) => <article key={item.id} className={`neb-live-turn neb-live-turn-${item.role}`}>
+          {/* Guided runs number every utterance, as the S2S Timeline does (T1 is NEB's opening). */}
+          <header>{guided && <span className="neb-live-turn-number">Turno {index + 1}</span>}<strong>{item.role === 'neb' ? 'NEB' : otherLabel}</strong><time>{liveTimestamp(item.atMs)}</time>{item.partial && <span className="neb-live-partial">Interrotto · parziale</span>}</header>
           <p dir="auto">{item.role === 'neb' ? stripVocalTags(item.text) : item.text}</p>
         </article>)}
         {preparing && <div className="neb-live-preparing" role="status"><span /><span /><span /><small>{phase === 'thinking' ? 'NEB prepara la risposta' : 'La tua voce sta arrivando'}</small></div>}

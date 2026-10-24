@@ -3,6 +3,7 @@ import { S2S_QWEN_MODEL } from './qwen'
 import { liveLanguageInstruction, liveSpeechLanguageIssue } from '../../shared/liveLanguage'
 import { liveIdentityInstructions, liveIdentityIssue } from './liveIdentity'
 import { SentenceSplitter, partialDecision, readCompletionStream } from './liveStream'
+import { agreeFirstPerson } from '../../shared/liveGender'
 import type { LiveTextEvent } from '../../shared/live'
 
 export const guidedLiveInstructions = `MODALITÀ S2S GUIDATA: interpreta l'utente dello scenario in s2s.plan, mai il tutor/modello valutato. Il piano confermato autorizza materiale e situazione fittizia dello scenario, non fatti autobiografici reali. Non introdurre CV o lavoro se non pertinenti.
@@ -10,7 +11,8 @@ Usa il piano come obiettivi da coprire, non un elenco da recitare. In apertura p
 Stessi obiettivi, fatti, materiale, difficoltà e profondità per A/B; formulazioni spontanee senza imporre identico dialogo. Rispetta identica apertura se richiesta dalla UI nel piano. Non menzionare A/B, valutazione, piano, rubriche, turni o cronometro nel parlato.
 Considera elapsedSeconds, targetMinutes, userTurns e targetTurns: affronta presto gli obiettivi centrali, poi chiudi naturalmente vicino al target senza tagliare richieste essenziali. Non usare complete prima di aver concluso gli obiettivi; una chiusura cortese del modello non impone di terminare uno scenario incompleto. Non inventare nuovi vincoli o prove per differenziare artificialmente i test.
 RUOLI: tu sei il personaggio/utente indicato nel piano, l'interlocutore è l'altro ruolo. Non rivolgerti all'altro con il titolo o il nome del tuo ruolo: se nel piano sei il Comandante, è l'altro a chiamarti così. Resta sempre in personaggio. Ogni battuta reagisce a ciò che il modello ha appena detto e fa avanzare la scena verso gli obiettivi del piano.
-TRAIETTORIA A/B: senza s2s.reference stai parlando con Model A e definisci la traiettoria di riferimento: introduci complicazioni e richieste chiare seguendo il piano, così da poterle riproporre. Con s2s.reference stai parlando con Model B: reference elenca le tue battute con Model A. Segui la stessa direzione: stessi obiettivi, stesse complicazioni introdotte da te, nello stesso ordine, con un numero di battute simile (circa ±2) e la stessa energia e profondità. Adattale a ciò che dice Model B, con parole nuove: non copiare le frasi, non citare Model A e non usare elementi inventati da Model A che Model B non ha detto. Se Model B porta la scena altrove, riportala con naturalezza sulla stessa traiettoria.`
+TRAIETTORIA A/B: senza s2s.reference stai parlando con Model A e definisci la traiettoria di riferimento: introduci complicazioni e richieste chiare seguendo il piano, così da poterle riproporre. Con s2s.reference stai parlando con Model B: reference descrive turno per turno cosa hai chiesto e introdotto con Model A. Segui la stessa direzione: stessi obiettivi, stesse complicazioni introdotte da te, nello stesso ordine, con un numero di battute simile (circa ±2) e la stessa energia e profondità. Formula ogni battuta da zero, adattata a ciò che dice Model B, con attacco, struttura e parole diverse: se reference contiene frasi, non riprenderne le espressioni (numeri, nomi e dati restano uguali), non citare Model A e non usare elementi inventati da Model A che Model B non ha detto. Se Model B porta la scena altrove, riportala con naturalezza sulla stessa traiettoria.
+DURATA MASSIMA: maxMinutes è il limite rigido, lì la sessione si ferma. Quando elapsedSeconds supera maxMinutes·60 − 90, passa subito alla chiusura prevista dal piano con una battuta breve e non aprire nuovi argomenti.`
 
 const naturalSpeech = `PARLATO UMANO: text è parlato spontaneo, non testo scritto.
 - Di norma 1-3 frasi brevi (circa 8-40 parole). Più lungo solo se la domanda richiede davvero spiegazione o materiale; mai monologhi.
@@ -22,10 +24,12 @@ function speakerInstructions(speaker: LiveTurnRequest['speaker']): string {
   const tags = speaker?.vocalTags
     ? 'SUONI NON VERBALI: la voce rende come suoni veri questi tag inglesi tra parentesi angolari, anche dentro un testo italiano: <sigh>, <laugh>, <chuckle>, <breath>, <exhales>, <gasp>, <short pause>. Usane al massimo uno per turno, solo quando l’emozione lo giustifica (sollievo, frustrazione, divertimento, sorpresa); molti turni non ne hanno. Sono l’unica eccezione alle indicazioni di scena: nessun altro tag, parentesi, asterisco o didascalia.'
     : 'Non usare tag tra parentesi angolari né indicazioni di scena: la voce li leggerebbe ad alta voce.'
-  const gender = speaker?.gender === 'M' ? 'Chi parla è un uomo: accordi in prima persona sempre al maschile (sono stato, sono sicuro, stanco).'
-    : speaker?.gender === 'F' ? 'Chi parla è una donna: accordi in prima persona sempre al femminile (sono stata, sono sicura, stanca).'
+  return `${tags}\n${genderRule(speaker)}`
+}
+function genderRule(speaker: LiveTurnRequest['speaker']): string {
+  return speaker?.gender === 'M' ? 'Chi parla è un uomo: accordi in prima persona sempre al maschile (sono stato, mi sono accorto, sicuro, stanco), anche se piano, cronologia o esempi usano il femminile.'
+    : speaker?.gender === 'F' ? 'Chi parla è una donna: accordi in prima persona sempre al femminile (sono stata, mi sono accorta, sicura, stanca), anche se piano, cronologia o esempi usano il maschile.'
       : 'Il genere di chi parla non è indicato: in prima persona preferisci formulazioni che non lo marcano, quando possibile.'
-  return `${tags}\n${gender}`
 }
 
 class LiveProviderError extends Error {
@@ -97,7 +101,9 @@ function decisionObject(content: unknown): Record<string, unknown> {
 export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey?: string; signal?: AbortSignal; onText?: (event: LiveTextEvent) => void } = {}): Promise<LiveDecision> {
   const request = parseLiveTurnRequest(value)
   options.signal?.throwIfAborted()
-  if (request.opening && request.s2s?.openingText?.trim()) return { action: 'speak', transcript: '', text: request.s2s.openingText.trim(), reason: 'Apertura condivisa confermata dall’utente nel piano S2S.', costUsd: 0, qwenMs: 0 }
+  // A safety net for the prompt: the voice gender is known, so first-person agreement must match it.
+  const agree = (text: string): string => request.profile.language === 'en' || request.profile.language === 'ar' ? text : agreeFirstPerson(text, request.speaker?.gender)
+  if (request.opening && request.s2s?.openingText?.trim()) return { action: 'speak', transcript: '', text: agree(request.s2s.openingText.trim()), reason: 'Apertura confermata dall’utente nel piano S2S.', costUsd: 0, qwenMs: 0 }
   const apiKey = (options.apiKey ?? process.env.OPENROUTER_API_KEY)?.trim()
   if (!apiKey) throw new Error('Configura OPENROUTER_API_KEY in .env.local e riavvia NEB.')
   const started = performance.now()
@@ -139,7 +145,8 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
       if (!omitTranscript && !question) { blocked = true; return }
       if (!omitTranscript && !streamedTranscript) { streamedTranscript = question; onText({ transcript: question }) }
       const context = question || request.history.filter(item => item.role === 'interlocutor').at(-1)?.text
-      for (const segment of splitter.take(partial.text.value, partial.text.complete)) {
+      for (const raw of splitter.take(partial.text.value, partial.text.complete)) {
+        const segment = agree(raw)
         const candidate = [...spoken, segment].join(' ')
         if (candidate.length > 4000 || liveIdentityIssue(candidate, context, request.opening) || liveSpeechLanguageIssue(candidate, request.profile.language)) { blocked = true; return }
         spoken.push(segment)
@@ -227,7 +234,7 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
       if (wav && suppliedTranscript === undefined) userContent.push({ type: 'input_audio', input_audio: { data: wav, format: 'wav' } })
       // Above 0.2 so replies stop repeating themselves; transcription runs separately for long audio.
       const raw = await completion({ model: S2S_QWEN_MODEL, temperature: 0.6, max_tokens: (request.audioPcm?.length ?? 0) > 30 * 32000 ? 6000 : 2500, reasoning: { enabled: false }, provider: { require_parameters: true }, response_format: responseFormat(!omitTranscript, request.profile.language), messages: [
-          { role: 'system', content: instructions + '\n' + naturalSpeech + '\n' + speakerInstructions(request.speaker) + (request.s2s ? "\n" + guidedLiveInstructions : "") + (omitTranscript ? '\nPer questa richiesta il formato contiene solo action e text: NON generare transcript. La trascrizione fornita è già riconosciuta e viene conservata dal sistema senza riscritture; rispondi a quelle parole e agli allegati. Per opening/visualOnly non ci sono nuove parole dell’interlocutore.' : '') + (attempt > 0 ? '\nCorreggi la decisione precedente: con action=speak serve text non vuoto. Usa la trascrizione riconosciuta senza inventare parole mancanti. Correzione richiesta: ' + repairIssue : '') + '\nConfigurazione autorizzata dall’utente:\n' + JSON.stringify({ background: request.background, persona: request.persona, profile: request.profile }) + '\nVincolo finale di ruolo: text è la battuta dell’utente umano descritto nel background, mai la risposta del software NEB. Non correggere spontaneamente il nome e non inventare esperienze.' + '\n' + liveLanguageInstruction(request.profile.language) },
+          { role: 'system', content: instructions + '\n' + naturalSpeech + '\n' + speakerInstructions(request.speaker) + (request.s2s ? "\n" + guidedLiveInstructions : "") + (omitTranscript ? '\nPer questa richiesta il formato contiene solo action e text: NON generare transcript. La trascrizione fornita è già riconosciuta e viene conservata dal sistema senza riscritture; rispondi a quelle parole e agli allegati. Per opening/visualOnly non ci sono nuove parole dell’interlocutore.' : '') + (attempt > 0 ? '\nCorreggi la decisione precedente: con action=speak serve text non vuoto. Usa la trascrizione riconosciuta senza inventare parole mancanti. Correzione richiesta: ' + repairIssue : '') + '\nConfigurazione autorizzata dall’utente:\n' + JSON.stringify({ background: request.background, persona: request.persona, profile: request.profile }) + '\nVincolo finale di ruolo: text è la battuta dell’utente umano descritto nel background, mai la risposta del software NEB. Non correggere spontaneamente il nome e non inventare esperienze. ' + genderRule(request.speaker) + '\n' + liveLanguageInstruction(request.profile.language) },
           { role: 'user', content: userContent.length > 1 ? userContent : JSON.stringify(context) }
         ] }, attempt > 0 ? 'repair' : 'decision', speechStream(omitTranscript, suppliedTranscript))
       if (spoken.length) return spokenDecision(blocked ? 'Risposta fermata dopo le frasi già pronunciate: il resto non ha superato i controlli di identità o lingua.' : 'Decisione Qwen ricevuta in streaming.')
@@ -238,6 +245,7 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
       else raw.reason = raw.reason.slice(0, 1000)
       if (['wait', 'pause', 'complete'].includes(String(raw.action))) raw.text = ''
       const decision = parseLiveDecision(JSON.stringify(raw), request.opening || request.visualOnly)
+      decision.text = agree(decision.text)
       transcript = decision.transcript
       const identityIssue = decision.action === 'speak' ? liveIdentityIssue(decision.text, decision.transcript || request.history.filter(item => item.role === 'interlocutor').at(-1)?.text, request.opening) : null
       if (identityIssue) throw new LiveDecisionError(identityIssue, decision.transcript)

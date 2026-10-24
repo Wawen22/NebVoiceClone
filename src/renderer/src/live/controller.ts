@@ -5,8 +5,9 @@ import { responseBreakdown, type TimingBreakdown } from './timingMetrics'
 import { LiveSegmentQueue } from './segmentQueue'
 
 export type LivePhase = 'idle' | 'listening' | 'thinking' | 'ready' | 'preparing-voice' | 'speaking' | 'paused' | 'stopped' | 'completed'
-export interface LiveOptions { silenceMs: number; responseTimeoutMs: number; maxDurationMs: number; maxTurns: number; maxCostUsd: number }
-export const DEFAULT_LIVE_OPTIONS: LiveOptions = { silenceMs: 1500, responseTimeoutMs: 60000, maxDurationMs: DEFAULT_LIVE_LIMITS.durationMinutes * 60000, maxTurns: DEFAULT_LIVE_LIMITS.maxTurns, maxCostUsd: DEFAULT_LIVE_LIMITS.maxCostUsd }
+/** interruptMs: how long the other side must speak over NEB before NEB yields the turn. */
+export interface LiveOptions { silenceMs: number; responseTimeoutMs: number; maxDurationMs: number; maxTurns: number; maxCostUsd: number; interruptMs: number }
+export const DEFAULT_LIVE_OPTIONS: LiveOptions = { silenceMs: 1500, interruptMs: 1200, responseTimeoutMs: 60000, maxDurationMs: DEFAULT_LIVE_LIMITS.durationMinutes * 60000, maxTurns: DEFAULT_LIVE_LIMITS.maxTurns, maxCostUsd: DEFAULT_LIVE_LIMITS.maxCostUsd }
 export interface LiveUtterance extends LiveHistoryItem { id: string; atMs: number }
 export interface LiveLog { atMs: number; kind: string; text: string; costUsd?: number | null; qwenMs?: number; qwenSteps?: LiveDecision['qwenSteps']; durationMs?: number; providerId?: SpeechTimingMetadata['providerId']; modelId?: string; ttsEstimatedCostUsd?: number | null; responseId?: string; turnNumber?: number; breakdown?: TimingBreakdown | null }
 export type LiveTimingRecorder = (kind: 'voice-first-chunk' | 'voice-generation', durationMs: number, metadata?: SpeechTimingMetadata) => void
@@ -92,7 +93,7 @@ export class LiveController {
     const parsed = parseLiveConfig(config)
     const limits = parsed.limits ?? DEFAULT_LIVE_LIMITS
     const next = { ...DEFAULT_LIVE_OPTIONS, maxDurationMs: limits.durationMinutes * 60000, maxTurns: limits.maxTurns, maxCostUsd: limits.maxCostUsd, ...options }
-    if (typeof opening !== 'boolean' || Object.values(next).some((value) => !Number.isFinite(value) || value <= 0) || next.silenceMs < 1500 || next.silenceMs > 5000 || !Number.isInteger(next.maxTurns) || next.maxTurns > 500) throw new Error('Limiti della conversazione non validi.')
+    if (typeof opening !== 'boolean' || Object.values(next).some((value) => !Number.isFinite(value) || value <= 0) || next.silenceMs < 1000 || next.silenceMs > 5000 || next.interruptMs < 600 || next.interruptMs > 5000 || !Number.isInteger(next.maxTurns) || next.maxTurns > 500) throw new Error('Limiti della conversazione non validi.')
     this.config = structuredClone(parsed)
     this.options = next
     this.cancel(); this.session++
@@ -127,7 +128,7 @@ export class LiveController {
         this.voiceVersion++
         if (['thinking', 'ready', 'preparing-voice'].includes(this.snapshot.phase)) {
           this.cancel(); this.log('resumed', 'L’interlocutore parla: risposta precedente scartata.'); this.phase('listening', 'L’interlocutore continua · ascolto.')
-        } else if (this.snapshot.phase === 'speaking' && this.voiceFrames >= 12 && this.audioMs - this.segmentStartMs >= 1200) {
+        } else if (this.snapshot.phase === 'speaking' && this.voiceFrames >= this.options.interruptMs / 100 && this.audioMs - this.segmentStartMs >= this.options.interruptMs) {
           this.cancel(); this.log('interruption', 'L’interlocutore ha interrotto NEB.'); this.phase('listening', 'Interruzione · ascolto l’interlocutore.')
         }
       }
@@ -203,7 +204,8 @@ export class LiveController {
   private withinLimits(): boolean {
     const reason = this.snapshot.costUsd >= this.options.maxCostUsd ? 'Limite di costo OpenRouter raggiunto. Aumentalo in Configura → Dettagli, salva e riprendi.'
       : this.snapshot.turns >= this.options.maxTurns && this.snapshot.phase !== 'speaking' ? 'Limite di interventi NEB raggiunto. Aumentalo in Configura → Dettagli, salva e riprendi.'
-      : this.dependencies.now() - this.snapshot.startedAt >= this.options.maxDurationMs ? 'Limite di durata raggiunto. Aumentalo in Configura → Dettagli, salva e riprendi.' : ''
+      // Like the turn limit, the time limit lets a reply already playing finish instead of cutting it.
+      : this.dependencies.now() - this.snapshot.startedAt >= this.options.maxDurationMs && this.snapshot.phase !== 'speaking' ? (this.config.s2s ? `Durata massima dello scenario raggiunta (${Math.round(this.options.maxDurationMs / 60000)} min): termina il modello.` : 'Limite di durata raggiunto. Aumentalo in Configura → Dettagli, salva e riprendi.') : ''
     if (!reason) return true
     this.pause(reason); return false
   }

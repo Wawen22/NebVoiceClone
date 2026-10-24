@@ -447,23 +447,23 @@ function sse(content: string, cost = 0.002): Response {
 
 it('streams the recognized question and each validated sentence before the reply is complete', async () => {
   let payload!: Record<string, unknown>
-  const text = 'Partirei dai log del servizio. Poi isolerei un caso riproducibile. Infine sistemerei.'
+  const text = 'Partirei dai log del servizio e dalle metriche delle ultime ore. Poi isolerei un caso riproducibile in locale. Infine sistemerei.'
   vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { payload = JSON.parse(String(init.body)); return sse(JSON.stringify({ action: 'speak', transcript: decision.transcript, text })) })
   const events: unknown[] = []
   const result = await generateLiveTurn(request, { apiKey: 'test', onText: (event) => events.push(event) })
   expect(payload.stream).toBe(true)
-  expect(events).toEqual([{ transcript: decision.transcript }, { segment: 'Partirei dai log del servizio.' }, { segment: 'Poi isolerei un caso riproducibile.' }, { segment: 'Infine sistemerei.' }])
+  expect(events).toEqual([{ transcript: decision.transcript }, { segment: 'Partirei dai log del servizio e dalle metriche delle ultime ore.' }, { segment: 'Poi isolerei un caso riproducibile in locale.' }, { segment: 'Infine sistemerei.' }])
   expect(result).toMatchObject({ action: 'speak', transcript: decision.transcript, text, costUsd: 0.002 })
   expect(result.qwenSteps).toEqual([expect.objectContaining({ kind: 'decision', costLookupMs: 0 })])
 })
 
 it('stops at the last valid sentence instead of repairing words already spoken', async () => {
-  const fetcher = vi.fn(async () => sse(JSON.stringify({ action: 'speak', transcript: decision.transcript, text: 'Lavoro nello sviluppo web da anni. Però sono un modello linguistico, quindi non ho esperienze personali.' })))
+  const fetcher = vi.fn(async () => sse(JSON.stringify({ action: 'speak', transcript: decision.transcript, text: 'Lavoro nello sviluppo web da anni, soprattutto su servizi e interfacce. Però sono un modello linguistico, quindi non ho esperienze personali.' })))
   vi.stubGlobal('fetch', fetcher)
   const events: unknown[] = []
   const result = await generateLiveTurn(request, { apiKey: 'test', onText: (event) => events.push(event) })
-  expect(events).toEqual([{ transcript: decision.transcript }, { segment: 'Lavoro nello sviluppo web da anni.' }])
-  expect(result).toMatchObject({ action: 'speak', text: 'Lavoro nello sviluppo web da anni.', reason: expect.stringContaining('controlli') })
+  expect(events).toEqual([{ transcript: decision.transcript }, { segment: 'Lavoro nello sviluppo web da anni, soprattutto su servizi e interfacce.' }])
+  expect(result).toMatchObject({ action: 'speak', text: 'Lavoro nello sviluppo web da anni, soprattutto su servizi e interfacce.', reason: expect.stringContaining('controlli') })
   expect(fetcher).toHaveBeenCalledTimes(1)
 })
 
@@ -480,11 +480,11 @@ it('repairs as before when the very first sentence fails the identity check', as
 })
 
 it('keeps the spoken prefix when the provider fails mid-stream', async () => {
-  const head = 'data: ' + JSON.stringify({ choices: [{ delta: { content: JSON.stringify({ action: 'speak', transcript: decision.transcript, text: 'Partirei dai log del servizio. Poi' }).slice(0, -2) } }] }) + '\n\n'
+  const head = 'data: ' + JSON.stringify({ choices: [{ delta: { content: JSON.stringify({ action: 'speak', transcript: decision.transcript, text: 'Partirei dai log del servizio e dalle metriche delle ultime ore. Poi' }).slice(0, -2) } }] }) + '\n\n'
   const tail = 'data: ' + JSON.stringify({ error: { message: 'upstream' }, choices: [{ delta: { content: '' }, finish_reason: 'error' }] }) + '\n\ndata: [DONE]\n\n'
   vi.stubGlobal('fetch', async () => new Response(head + tail, { headers: { 'Content-Type': 'text/event-stream' } }))
   const result = await generateLiveTurn(request, { apiKey: 'test', onText: () => undefined })
-  expect(result).toMatchObject({ action: 'speak', text: 'Partirei dai log del servizio.', reason: expect.stringContaining('interrotta') })
+  expect(result).toMatchObject({ action: 'speak', text: 'Partirei dai log del servizio e dalle metriche delle ultime ore.', reason: expect.stringContaining('interrotta') })
 })
 
 it('asks for short human speech, honours the voice gender and allows vocal tags only for Gemini', async () => {
@@ -501,6 +501,21 @@ it('asks for short human speech, honours the voice gender and allows vocal tags 
   expect(systems[2]).toContain('non lo marcano')
 })
 
+it('corrects first-person agreement to the voice gender in streamed, complete and opening speech', async () => {
+  const text = 'Aspetta, mi sono accorto adesso che in casa non ho parmigiano né latticini. Sono sicuro che si può fare.'
+  vi.stubGlobal('fetch', async () => sse(JSON.stringify({ action: 'speak', transcript: decision.transcript, text })))
+  const events: unknown[] = []
+  const female = { vocalTags: true, gender: 'F' as const }
+  const streamed = await generateLiveTurn({ ...request, speaker: female }, { apiKey: 'test', onText: (event) => events.push(event) })
+  expect(events).toContainEqual({ segment: 'Aspetta, mi sono accorta adesso che in casa non ho parmigiano né latticini.' })
+  expect(streamed.text).toBe('Aspetta, mi sono accorta adesso che in casa non ho parmigiano né latticini. Sono sicura che si può fare.')
+  vi.stubGlobal('fetch', async () => reply({ ...decision, text }))
+  expect((await generateLiveTurn({ ...request, speaker: female }, { apiKey: 'test' })).text).toContain('mi sono accorta')
+  expect((await generateLiveTurn({ ...request, speaker: { vocalTags: true } }, { apiKey: 'test' })).text).toBe(text)
+  const opening = await generateLiveTurn({ requestId: 'open', opening: true, profile: request.profile, background: '', persona: '', history: [], speaker: female, s2s: { plan: 'Piano', subject: 'A', openingText: 'Ciao, sono preoccupato per la cena.', targetMinutes: 3, targetTurns: 4, elapsedSeconds: 0, userTurns: 0 } }, { apiKey: 'test' })
+  expect(opening.text).toBe('Ciao, sono preoccupata per la cena.')
+})
+
 it('steers Model B along the trajectory NEB set with Model A', async () => {
   let payload!: Payload
   vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { payload = JSON.parse(String(init.body)); return reply(decision) })
@@ -509,4 +524,5 @@ it('steers Model B along the trajectory NEB set with Model A', async () => {
   expect(payload.messages[0].content).toContain('TRAIETTORIA A/B')
   expect(payload.messages[0].content).toContain("Non rivolgerti all'altro con il titolo")
   expect(JSON.parse(payload.messages[1].content as string).s2s.reference).toBe(reference)
+  expect(payload.messages[0].content).toContain('DURATA MASSIMA')
 })

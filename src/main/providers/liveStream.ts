@@ -55,8 +55,10 @@ function readString(buffer: string, from: number): StreamedField & { end: number
   return { value, complete: false, end: buffer.length }
 }
 
-// A short opening reaction ("Cosa?!", "Ah, ok.") reaches the voice on its own, so speech starts sooner.
-const FIRST_SEGMENT_MIN = 4
+// Each segment's audio must outlast the synthesis of the next one. A lone "Sì, volentieri!" left a
+// silence in which the S2S model took the turn, so a short reaction travels with the sentence after it.
+const FIRST_SEGMENT_MIN = 60
+const SEGMENT_MIN = 30
 const SOFT_BREAK_AFTER = 160
 const SOFT_BREAK_MIN = 20
 
@@ -67,7 +69,7 @@ export class SentenceSplitter {
     const segments: string[] = []
     while (this.offset < text.length) {
       const rest = text.slice(this.offset)
-      const end = this.boundary(rest, segments.length === 0 && this.offset === 0 ? FIRST_SEGMENT_MIN : 1)
+      const end = this.boundary(rest, segments.length === 0 && this.offset === 0 ? FIRST_SEGMENT_MIN : SEGMENT_MIN)
       if (end < 0) break
       const segment = rest.slice(0, end).trim()
       this.offset += end

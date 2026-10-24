@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Clipboard, Download, ImagePlus, LoaderCircle, Pause, Play, Plus, RotateCcw, Square, Trash2, Upload, X } from 'lucide-react'
 import { SpeakingIndicator } from './SpeakingIndicator'
-import { applyScenarioExtraction, estimatedTurns, guidedReference, newReviewSession, scenarioNumbersProblem, parseReviewSession, scenarioOverrides, targetMinutes, turnRange, type ReviewRequest, type ReviewSession, type ReviewStage, type ScenarioField, type Subject } from '../../../shared/s2sReview'
+import { applyScenarioExtraction, estimatedTurns, newReviewSession, scenarioNumbersProblem, parseReviewSession, scenarioOverrides, targetMinutes, trajectoryReference, turnRange, type ReviewRequest, type ReviewResponse, type ReviewSession, type ReviewStage, type ScenarioField, type Subject } from '../../../shared/s2sReview'
 import type { LiveConfig } from '../../../shared/live'
 import type { LiveImageData } from '../../../shared/liveMaterials'
 import type { LiveConversation } from './useLiveConversation'
@@ -98,36 +98,47 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
     if (frames.current.length >= 600) flushAudio()
   }), [])
 
-  async function generate(operation: ReviewRequest['operation']): Promise<void> {
-    if (request.current || subjectRef.current || live.isLocked()) return
+  /** quiet: a background attempt whose failure is retried later, so it shows no error. */
+  async function generate(operation: ReviewRequest['operation'], quiet = false): Promise<ReviewResponse | null> {
+    if (request.current || subjectRef.current || live.isLocked()) return null
     if (operation === 'extract') setExtractionStatus('')
-    const id = crypto.randomUUID(); request.current = id; setBusy(operation === 'extract' ? 'Lettura screenshot e compilazione campi…' : operation === 'plan' ? 'Preparazione del piano…' : 'Analisi di A e B…'); setError('')
+    const id = crypto.randomUUID(); request.current = id; setBusy(operation === 'extract' ? 'Lettura screenshot e compilazione campi…' : operation === 'plan' ? 'Preparazione del piano…' : operation === 'outline' ? 'Preparo la traccia per Model B…' : 'Analisi di A e B…'); if (!quiet) setError('')
     try {
       const input = parseReviewSession(state.current)
       await window.neb.saveS2SReview(input)
-      if (request.current !== id) return
+      if (request.current !== id) return null
       const result = await window.neb.runS2SReview({ requestId: id, operation, session: input })
-      if (request.current !== id || !mounted.current || state.current.id !== input.id) return
+      if (request.current !== id || !mounted.current || state.current.id !== input.id) return null
       update(s => ({ ...(result.extraction ? applyScenarioExtraction(s, result.extraction) : s), model: result.model, costUsd: s.costUsd === null || result.costUsd === null ? null : s.costUsd + result.costUsd,
-        ...(result.plan ? { plan: result.plan, openingText: result.openingText ?? '', minMinutes: result.minMinutes ?? s.minMinutes, maxMinutes: result.maxMinutes ?? s.maxMinutes, confirmed: false, stage: 'plan' as const } : {}), ...(result.report ? { report: result.report, stage: 'result' as const } : {}) }))
+        ...(result.outline ? { runs: { ...s.runs, A: { ...s.runs.A, outline: result.outline } } } : {}),
+        ...(result.plan ? { plan: result.plan, openingText: result.openingText ?? '', openingTextB: result.openingTextB ?? '', minMinutes: result.minMinutes ?? s.minMinutes, maxMinutes: result.maxMinutes ?? s.maxMinutes, confirmed: false, stage: 'plan' as const } : {}), ...(result.report ? { report: result.report, stage: 'result' as const } : {}) }))
       if (result.extraction) setExtractionStatus('Screenshot analizzato. Controlla i campi compilati prima di preparare il piano.')
-    } catch (e) { if (request.current === id && mounted.current) setError(message(e)) }
+      return result
+    } catch (e) {
+      if (request.current === id && mounted.current && !quiet) setError(operation === 'outline' ? `Traccia per Model B non pronta (${message(e)}): B userà come riferimento le battute dette con A.` : message(e))
+      return null
+    }
     finally { if (request.current === id) { request.current = null; if (mounted.current) setBusy('') } }
   }
   function cancel(): void { const id = request.current; request.current = null; setBusy(''); if (id) void window.neb.cancelS2SReview(id).catch(e => setError(message(e))) }
   async function start(model: Subject): Promise<void> {
+    const before = state.current
+    if (!config || !canStart || subjectRef.current || request.current || !before.confirmed || model === 'B' && !before.runs.A.finished) return
+    // B is steered by A's intents rather than A's sentences: prepared when A ended, or now if that failed.
+    if (model === 'B' && !before.runs.A.outline) await generate('outline')
     const s = state.current
-    if (!config || !canStart || subjectRef.current || request.current || !s.confirmed || model === 'B' && !s.runs.A.finished) return
+    if (subjectRef.current || request.current || s.id !== before.id) return
     setError(''); live.newConversation(); frames.current = []; capture.current = { bytes: 0, sequence: -1, captureId: '', segmentAt: 0, warning: '' }
-    patchRun(model, { history: [], audio: s.runs[model].audio.filter(a => a.source === 'upload'), durationMs: 0, captureWarning: '', finished: false })
+    patchRun(model, { history: [], audio: s.runs[model].audio.filter(a => a.source === 'upload'), durationMs: 0, captureWarning: '', finished: false, outline: undefined })
     subjectRef.current = model; setSubject(model); setTab(model)
     const target = model === 'B' && aTurns ? aTurns : s.targetTurns
     const id = 's2s-guided'
     const guided: LiveConfig = { ...config, background: 'Utente dello scenario S2S confermato. Il materiale e la situazione descritti nel piano sono il contesto autorizzato. Non usare biografia o CV.',
       profiles: [{ id, name: `S2S · Model ${model}`, language: 'it', tone: 'conversational', context: s.plan }], selectedProfileId: id,
       limits: { ...(config.limits ?? { maxCostUsd: 1 }), durationMinutes: Math.ceil(s.maxMinutes), maxTurns: Math.min(100, target + 3) },
-      s2s: { plan: s.plan, openingText: s.openingText, subject: model, targetMinutes: targetMinutes(s), targetTurns: target, ...(model === 'B' && s.runs.A.history.length ? { reference: guidedReference(s.runs.A.history) } : {}) } }
-    await live.start(guided, true, undefined, { maxDurationMs: s.maxMinutes * 60000, ...(silenceMs ? { silenceMs } : {}) })
+      s2s: { plan: s.plan, openingText: model === 'B' && s.openingTextB?.trim() ? s.openingTextB : s.openingText, subject: model, targetMinutes: targetMinutes(s), maxMinutes: s.maxMinutes, targetTurns: target, ...(model === 'B' && s.runs.A.history.length ? { reference: trajectoryReference(s.runs.A.history, s.runs.A.outline) } : {}) } }
+    // S2S models yield when the user talks over them, so NEB keeps its turn through a brief overlap.
+    await live.start(guided, true, undefined, { maxDurationMs: s.maxMinutes * 60000, interruptMs: 2000, ...(silenceMs ? { silenceMs } : {}) })
     if (!live.isLocked()) { subjectRef.current = null; setSubject(null) }
   }
   function finish(): void {
@@ -140,7 +151,11 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
       captureWarning: capture.current.warning || (captured.audio.length ? '' : 'Nessun audio della scheda conservato. Puoi aggiungere i file ufficiali.') })
     subjectRef.current = null; setSubject(null)
     if (!hasExchange) setError('Conversazione incompleta: servono almeno un intervento NEB e una risposta del modello. Puoi riprovare.')
-    else patch({ stage: model === 'A' ? 'B' : 'evidence' })
+    else {
+      patch({ stage: model === 'A' ? 'B' : 'evidence' })
+      // Give the stopped live turn a moment to release the provider before the outline request.
+      if (model === 'A') setTimeout(() => { if (mounted.current) void generate('outline', true) }, 1000)
+    }
   }
   async function addImage(file?: File, paste = false): Promise<void> {
     if (busy || request.current) return
@@ -183,7 +198,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
   function done(id: ReviewStage, index: number): boolean { return id === 'A' || id === 'B' ? session.runs[id].finished && stage !== id : id === 'evidence' ? Boolean(session.report) : id === 'result' ? false : index < stepIndex || session.confirmed }
   function restart(model: Subject): void {
     if (locked) return
-    const reset = (s: ReviewSession, m: Subject) => ({ ...s.runs[m], history: [], audio: s.runs[m].audio.filter(a => a.source === 'upload'), durationMs: 0, captureWarning: '', finished: false })
+    const reset = (s: ReviewSession, m: Subject) => ({ ...s.runs[m], history: [], audio: s.runs[m].audio.filter(a => a.source === 'upload'), durationMs: 0, captureWarning: '', finished: false, outline: undefined })
     // Model B follows the trajectory NEB set with A: a new A makes the old B incomparable.
     update(s => ({ ...s, report: null, stage: model, runs: { ...s.runs, [model]: reset(s, model), ...(model === 'A' && s.runs.B.history.length ? { B: reset(s, 'B') } : {}) } }))
     setRestarting(null); setError('')
@@ -218,12 +233,12 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
           </fieldset>
           <button className="primary-button" disabled={!loaded || !saveEnabled || Boolean(busy) || !session.scenario.trim() && !session.scenarioImages.length} onClick={() => void generate('plan')}>Prepara il piano<ArrowRight size={16} /></button>
         </div>}
-        {stage === 'plan' && <div className="s2s-scroll s2s-form"><h3>Rivedi il conversation plan</h3><p><strong>{session.minMinutes}–{session.maxMinutes} minuti · obiettivo {targetMinutes(session)} min per modello</strong></p><p>Una direzione comune per A e B, con spazio per reagire alle risposte reali. Conferma solo dopo aver verificato materiale, lingua, durata e skills.</p><label>Piano modificabile<textarea className="s2s-plan" maxLength={7000} rows={18} disabled={Boolean(busy)} value={session.plan} onChange={e => patch({ plan: e.target.value, confirmed: false })} /></label><label>Apertura condivisa A/B<textarea aria-label="Apertura condivisa A/B" rows={3} maxLength={4000} disabled={Boolean(busy)} value={session.openingText ?? ""} onChange={e => patch({ openingText: e.target.value })} placeholder="La prima battuta verrà pronunciata identica con entrambi, poi la live si adatterà alle risposte." /></label><div className="s2s-actions"><button className="secondary-button" disabled={Boolean(busy)} onClick={() => go('scenario')}>Modifica scenario</button><button className="secondary-button" disabled={Boolean(busy)} onClick={() => void generate('plan')}>Rigenera piano</button><button className="primary-button" disabled={Boolean(busy) || !session.plan.trim() || !session.openingText?.trim()} onClick={() => patch({ confirmed: true, stage: 'A' })}><Check size={16} />Conferma piano</button></div></div>}
+        {stage === 'plan' && <div className="s2s-scroll s2s-form"><h3>Rivedi il conversation plan</h3><p><strong>{session.minMinutes}–{session.maxMinutes} minuti · obiettivo {targetMinutes(session)} min per modello</strong></p><p>Una direzione comune per A e B, con spazio per reagire alle risposte reali. Conferma solo dopo aver verificato materiale, lingua, durata e skills.</p><label>Piano modificabile<textarea className="s2s-plan" maxLength={7000} rows={18} disabled={Boolean(busy)} value={session.plan} onChange={e => patch({ plan: e.target.value, confirmed: false })} /></label><label>Apertura Model A<textarea aria-label="Apertura Model A" rows={3} maxLength={4000} disabled={Boolean(busy)} value={session.openingText ?? ""} onChange={e => patch({ openingText: e.target.value })} placeholder="La prima battuta pronunciata con Model A." /></label><label>Apertura Model B<textarea aria-label="Apertura Model B" rows={3} maxLength={4000} disabled={Boolean(busy)} value={session.openingTextB ?? ""} onChange={e => patch({ openingTextB: e.target.value })} placeholder="Vuota: Model B si apre con le stesse parole di Model A." /></label><p className="s2s-hint">Stessa richiesta e stessi dati, con parole diverse, così le due prove non suonano come un copione. Se la task impone un’apertura identica, copia la stessa frase.</p><div className="s2s-actions"><button className="secondary-button" disabled={Boolean(busy)} onClick={() => go('scenario')}>Modifica scenario</button><button className="secondary-button" disabled={Boolean(busy)} onClick={() => void generate('plan')}>Rigenera piano</button><button className="primary-button" disabled={Boolean(busy) || !session.plan.trim() || !session.openingText?.trim()} onClick={() => patch({ confirmed: true, stage: 'A' })}><Check size={16} />Conferma piano</button></div></div>}
         {inConversation && <><div className="s2s-live-heading"><div><h3>Conversazione con Model {stage}</h3><p>{subject ? live.snapshot.message : run.finished ? 'Conversazione conservata: puoi rileggerla, proseguire o riavviarla.' : 'Seleziona il modello corretto in S2S, poi avvia NEB. La prima battuta parte da noi.'}</p></div>{subject && <SpeakingIndicator phase={live.snapshot.phase} level={live.snapshot.level} otherLabel={`Model ${subject}`} />}<button className="secondary-button" onClick={onConfigure}>Configura audio</button></div>
           <div className="s2s-live-counters"><span>{clock(elapsed)} <small>/ ~{targetMinutes(session)} min</small></span><span>{userTurns} <small>turni utente · target {low}–{high}</small></span><span>{subject ? live.snapshot.history.filter(h => h.role === 'interlocutor').length : run.history.filter(h => h.role === 'interlocutor').length} <small>turni modello</small></span></div>
           {stage === 'B' && aTurns > 0 && <p className="s2s-hint">Model A: {aTurns} turni utente · {clock(session.runs.A.durationMs)}. B segue gli stessi obiettivi; intervallo consigliato {Math.max(1, aTurns - 3)}–{aTurns + 3} turni.</p>}
           {subject && userTurns > high && <p className="s2s-warning" role="status">Hai superato il riferimento dei turni: cerca una chiusura naturale dopo gli obiettivi essenziali.</p>}
-          <LiveTranscript guided history={subject ? live.snapshot.history : run.history} opening phase={subject ? live.snapshot.phase : 'idle'} />
+          <LiveTranscript guided history={subject ? live.snapshot.history : run.history} opening phase={subject ? live.snapshot.phase : 'idle'} otherLabel={`Model ${stage}`} />
           {!subject && run.finished && restarting === stage && <div className="s2s-replace" role="alert"><p>Riavviando Model {stage} la sua conversazione e l’audio registrato vengono cancellati; appunti, screenshot e audio caricati restano.{stage === 'A' && session.runs.B.history.length ? ' Anche Model B verrà azzerato: segue la traccia di Model A, quindi va rifatto dopo.' : ''} Esporta prima la sessione se vuoi conservarli.</p><button className="secondary-button" onClick={() => setRestarting(null)}>Annulla</button><button className="secondary-button danger" onClick={() => restart(stage as Subject)}>Riavvia Model {stage}</button></div>}
           <div className="s2s-live-controls">{!subject && !run.finished && <button className="primary-button" disabled={!loaded || !canStart || Boolean(busy)} onClick={() => void start(stage as Subject)}><Play size={16} />Avvia Model {stage}</button>}
             {!subject && run.finished && <>{stage === 'A' ? <button className="primary-button" disabled={Boolean(busy)} onClick={() => go('B')}><ArrowRight size={16} />{session.runs.B.finished ? 'Vai a Model B' : 'Torna a Model B'}</button> : <button className="primary-button" disabled={Boolean(busy)} onClick={() => go('evidence')}><ArrowRight size={16} />Vai alle evidenze</button>}<button className="secondary-button" disabled={Boolean(busy) || restarting === stage} onClick={() => setRestarting(stage as Subject)}><RotateCcw size={15} />Riavvia Model {stage}</button></>}
@@ -238,7 +253,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
           <button className="secondary-button" aria-expanded={audioOpen} onClick={() => setAudioOpen(!audioOpen)}><Upload size={15} />{audioOpen ? 'Chiudi audio per turno' : 'Aggiungi audio per turno (opzionale)'}</button>
           {audioOpen && <div className="s2s-audio-editor"><label>Primo turno del caricamento<input type="number" min={1} max={100} value={turn} onChange={e => setTurn(Number(e.target.value))} /></label><button className="secondary-button" disabled={Boolean(busy) || turn < 1 || turn > 100 || !Number.isInteger(turn)} onClick={() => audioInput.current?.click()}><Upload size={15} />Carica audio · Model {tab}</button><p className="s2s-hint">Più file ricevono turni consecutivi nell’ordine selezionato. WAV, MP3, M4A, OGG, FLAC · 20 MB/file · 90 MB/sessione. Audio inviati a OpenRouter solo quando avvii l’analisi.</p></div>}
           <AudioList session={session} subject={tab} remove={id => patchRun(tab, { audio: run.audio.filter(a => a.id !== id) })} />
-          <details><summary>Trascrizione conservata · Model {tab}</summary><ol className="s2s-transcript-review">{run.history.map(h => <li key={h.id}><strong>{h.role === 'neb' ? 'Utente' : `Model ${tab}`} · {clock(h.atMs)}</strong><p>{h.text}{h.partial ? ' [Testo parziale: può contenere parole non pronunciate]' : ''}</p></li>)}</ol></details>
+          <details><summary>Trascrizione conservata · Model {tab}</summary><ol className="s2s-transcript-review">{run.history.map(h => <li key={h.id}><strong>Turno {run.history.indexOf(h) + 1} · {h.role === 'neb' ? 'Utente' : `Model ${tab}`} · {clock(h.atMs)}</strong><p>{h.text}{h.partial ? ' [Testo parziale: può contenere parole non pronunciate]' : ''}</p></li>)}</ol></details>
           <label>Opzioni della UI finale (facoltative)<textarea rows={3} maxLength={12000} disabled={Boolean(busy)} value={session.uiOptions} onChange={e => patch({ uiOptions: e.target.value, report: null })} placeholder="Incolla dimensioni, cluster e severity visibili nella task attuale." /></label><p className="s2s-policy">La cattura live contiene l’audio della scheda, non la voce NEB. AQ, CD, latenza e interruzioni restano da confermare nella Timeline ufficiale.</p>
           <button className="primary-button" disabled={Boolean(busy) || live.locked} onClick={() => void generate('analyze')}>Analizza A e B<ArrowRight size={16} /></button><p className="s2s-hint">{session.model} · L’analisi parte solo da questo pulsante. Anche senza upload userà gli audio live disponibili. I costi di richieste fallite o annullate possono non essere inclusi.</p>
         </div>}

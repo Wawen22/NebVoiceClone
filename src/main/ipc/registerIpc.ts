@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { clearGeminiVoiceProfile, readSettings, saveReplicatedVoice, setGeminiKeySource, setFishVoiceRecord, updateSettings } from '../config/settingsStore'
 import { getGeminiKeyStatus, removeSavedGeminiKey, resolveGeminiApiKey, saveGeminiKey } from '../config/geminiKeyStore'
 import { GeminiTtsProvider } from '../providers/gemini'
-import { parseSpeechRequest } from '../../shared/speechRequest'
+import { activeVoiceGender, parseSpeechRequest } from '../../shared/speechRequest'
 import { FishTtsProvider } from '../providers/fish'
 import { SpeechProviderRouter } from '../providers/speech'
 import { saveFishVoice, readFishVoice, removeFishVoice } from '../config/fishVoiceStore'
@@ -53,7 +53,11 @@ export function registerIpc(
     const request = parseReviewRequest(value)
     const operation = { id: request.requestId, controller: new AbortController() }
     activeReview = operation
-    try { return await runS2SReview(request, { signal: operation.controller.signal }) }
+    try {
+      // The plan writes NEB's first-person lines, so it needs the gender of the voice that will say them.
+      const speakerGender = request.operation === 'plan' ? activeVoiceGender(await readSettings()) : undefined
+      return await runS2SReview(request, { signal: operation.controller.signal, ...(speakerGender ? { speakerGender } : {}) })
+    }
     finally { if (activeReview === operation) activeReview = null }
   })
   ipcMain.handle('s2sReview:cancel', (event, id: unknown) => {

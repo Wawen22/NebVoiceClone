@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from './contracts'
 import { DEFAULT_LIVE_CONFIG, parseLiveTurnRequest, stripVocalTags } from './live'
 import { liveSpeechLanguageIssue } from './liveLanguage'
-import { guidedReference, parseGuidedTurn } from './s2sReview'
+import { guidedReference, parseGuidedTurn, parseReviewSession, newReviewSession, trajectoryReference } from './s2sReview'
 import { parseSettings, validateSettingsPatch } from './settings'
 import { activeVoiceGender } from './speechRequest'
 import { parseVoiceProfile, serializeVoiceProfile, voiceProfileGender } from './voiceProfile'
@@ -54,4 +54,19 @@ it('outlines only what NEB said to Model A, in order, for steering Model B', () 
   const long = Array.from({ length: 60 }, (_, i) => ({ role: 'neb', text: `Battuta ${i} `.repeat(40) }))
   expect(guidedReference(long).length).toBeLessThanOrEqual(7500)
   expect(parseGuidedTurn({ plan: 'Piano', subject: 'B', targetMinutes: 7, targetTurns: 10, reference: outline, elapsedSeconds: 0, userTurns: 0 }).reference).toBe(outline)
+})
+
+it('steers Model B with the outline of A when there is one, keeping older sessions valid', () => {
+  const history = [{ role: 'neb', text: 'Mi sono accorto che manca il parmigiano.' }, { role: 'interlocutor', text: 'Usa il pangrattato.' }]
+  const reference = trajectoryReference(history, '1. Introduce la mancanza di latticini e chiede come restare cremosi.')
+  expect(reference).toContain('1 battute NEB, 1 risposte del modello')
+  expect(reference).toContain('Introduce la mancanza di latticini')
+  expect(reference).not.toContain('Mi sono accorto')
+  expect(trajectoryReference(history)).toContain('1. Mi sono accorto che manca il parmigiano.')
+  const session = newReviewSession()
+  const older = JSON.parse(JSON.stringify(session)); delete older.openingTextB
+  expect(parseReviewSession(older).openingTextB).toBeUndefined()
+  session.runs.A.outline = 'Traccia'; session.openingTextB = 'Apertura B'
+  expect(parseReviewSession(session)).toMatchObject({ openingTextB: 'Apertura B', runs: { A: { outline: 'Traccia' } } })
+  expect(parseGuidedTurn({ plan: 'Piano', subject: 'B', targetMinutes: 3, maxMinutes: 5, targetTurns: 4, elapsedSeconds: 0, userTurns: 0 }).maxMinutes).toBe(5)
 })

@@ -512,10 +512,35 @@ describe('NEB Live free conversation', () => {
     expect(h.controller.snapshot.history[0].partial).not.toBe(true)
   })
 
+  it('lets a reply already playing finish when the time limit arrives, then names the scenario limit', async () => {
+    const guided = { ...config, s2s: { plan: 'Piano', subject: 'A' as const, targetMinutes: 3, targetTurns: 4 } }
+    const h = setup(); h.controller.start(guided, true, { maxDurationMs: 60000 })
+    h.replies[0].resolve({ ...decision(), transcript: '' }); await settle(); h.feed(3); h.plays[0].start()
+    h.jump(61000); h.feed(5)
+    expect(h.controller.snapshot.phase).toBe('speaking')
+    expect(h.plays[0].signal.aborted).toBe(false)
+    h.plays[0].done.resolve(); await settle()
+    expect(h.controller.snapshot.phase).toBe('paused')
+    expect(h.controller.snapshot.message).toContain('Durata massima dello scenario')
+    expect(h.controller.snapshot.history[0].partial).not.toBe(true)
+  })
+
+  it('yields to the other speaker only after the configured overlap', async () => {
+    const h = setup(); h.controller.start(config, true, { interruptMs: 2000 })
+    h.replies[0].resolve({ ...decision(), transcript: '' }); await settle(); h.feed(3); h.plays[0].start()
+    h.feed(15, true)
+    expect(h.controller.snapshot.phase).toBe('speaking')
+    h.feed(6, true)
+    expect(h.controller.snapshot.phase).toBe('listening'); expect(h.plays[0].signal.aborted).toBe(true)
+  })
+
   it('freezes the session profile and rejects invalid session limits', () => {
     const h = setup(); const copy = structuredClone(config); h.controller.start(copy, true); copy.profiles[0].context = 'Mutated'
     expect(h.requests[0].profile.context).toBe('Sviluppo')
     expect(() => setup().controller.start(config, false, { silenceMs: Number.NaN })).toThrow()
+    expect(() => setup().controller.start(config, false, { silenceMs: 900 })).toThrow()
+    // The "Istantanea · 1 secondo" option must be accepted.
+    expect(() => setup().controller.start(config, false, { silenceMs: 1000 })).not.toThrow()
   })
 
   it('new conversation clears history and costs and ignores a late response from the previous session', async () => {

@@ -39,6 +39,32 @@ it('uses multimodal Gemini with the complete rubric and extracts screenshot dura
   expect(system).not.toContain("La UI mostra già l'avvertenza sull'uso AI")
   expect(JSON.stringify(calls[0])).not.toContain('fixture')
 })
+it('plans a differently worded Model B opening in the voice gender, falling back to the A opening', async () => {
+  const bodies: string[] = []
+  let planned: Record<string, unknown> = { plan: 'Piano', openingText: 'Ciao, mi aiuti con la cena?', openingTextB: 'Ciao! Avrei bisogno di una mano per la cena.', minMinutes: 1, maxMinutes: 5 }
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { bodies.push(String(init.body)); return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(planned) } }] })) })
+  const session = newReviewSession(); session.scenario = 'Cena veloce'
+  expect(await runS2SReview({ requestId: 'p1', operation: 'plan', session }, { apiKey: 'fixture', speakerGender: 'F' })).toMatchObject({ openingText: 'Ciao, mi aiuti con la cena?', openingTextB: 'Ciao! Avrei bisogno di una mano per la cena.' })
+  expect(bodies[0]).toContain('\\"speakerGender\\":\\"F\\"')
+  expect(bodies[0]).toContain('openingTextB')
+  planned = { ...planned, openingTextB: '' }
+  expect((await runS2SReview({ requestId: 'p2', operation: 'plan', session }, { apiKey: 'fixture' })).openingTextB).toBe('Ciao, mi aiuti con la cena?')
+  expect(bodies[1]).not.toContain('\\"speakerGender\\"')
+})
+it('outlines Model A as intents for Model B without the rubric, images or notes', async () => {
+  let body = ''
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { body = String(init.body); return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ outline: '1. Apre chiedendo un menu veloce.' }) } }], usage: { cost: 0.001 } })) })
+  const session = newReviewSession(); session.confirmed = true; session.plan = 'Piano'; session.notes = 'Private note'; session.stage = 'B'
+  session.scenarioImages = [{ name: 'scenario.png', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC' }]
+  await expect(runS2SReview({ requestId: 'o0', operation: 'outline', session }, { apiKey: 'fixture' })).rejects.toThrow('Completa Model A')
+  session.runs.A.finished = true
+  session.runs.A.history = [{ id: '1', atMs: 0, role: 'neb', text: 'Ciao, ho tre ospiti.' }, { id: '2', atMs: 1000, role: 'interlocutor', text: 'Fai una pasta.' }]
+  const result = await runS2SReview({ requestId: 'o1', operation: 'outline', session }, { apiKey: 'fixture' })
+  expect(result).toMatchObject({ outline: '1. Apre chiedendo un menu veloce.', costUsd: 0.001 })
+  expect(body).toContain('Ciao, ho tre ospiti.')
+  expect(body).toContain('s2s_outline')
+  for (const absent of ['PLAYBOOK DEFINITIVO UNICO', 'image_url', 'Private note']) expect(body).not.toContain(absent)
+})
 it('extracts fields from images separately from planning without sending personal notes or the rubric', async () => {
   let body: Record<string, unknown> = {}
   const extraction = { scenario: 'Knowledge & Learning · Italiano', whatToDo: 'Leggi e riassumi.', skills: 'Metodo socratico', minMinutes: 5, maxMinutes: 8, targetTurns: null, warnings: [] }

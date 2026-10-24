@@ -22,18 +22,18 @@ Il piano e l'analisi finale usano `google/gemini-3.8-flash` attraverso OpenRoute
 3. Se le conosci, inserisci nelle opzioni facoltative le dimensioni, le etichette e le severity disponibili nella UI della task. Potrai aggiornarle prima dell'analisi finale.
 4. Premi **Prepara il piano**. Lo scenario e le immagini vengono inviati a OpenRouter per questa richiesta.
 5. Rivedi il **Piano modificabile**: lingua, materiale, eventuale risposta corretta, durata, obiettivi comuni, punti di adattamento e criterio di chiusura. Controlla le fonti e le parti estratte dalle immagini; il modello può sbagliare. Un materiale originale sintetico deve essere riconoscibile come tale.
-6. Rivedi **Apertura condivisa A/B**, un campo separato dal piano. È la prima battuta completa che NEB pronuncerà identica con entrambi i modelli. Puoi modificarla prima di procedere. I dialoghi successivi si adattano alle risposte reali.
+6. Rivedi **Apertura Model A** e **Apertura Model B**, separate dal piano. Sono le prime battute complete che NEB pronuncerà: stessa richiesta e stessi dati, con parole diverse, così le due prove non suonano come un copione. Se la task impone un’apertura identica, copia la stessa frase in entrambe; un’Apertura Model B vuota usa quella di A. Il piano descrive gli intenti dei turni successivi senza frasi pronte: le parole nascono nella live, adattate alle risposte reali. Battute e piano usano gli accordi del genere impostato per la voce.
 7. Premi **Conferma piano** solo dopo la revisione. Puoi tornare allo scenario o rigenerare il piano prima della conferma; la generazione non avvia una conversazione.
 
 Il piano stabilisce obiettivi condivisi, difficoltà e materiale comparabili. Le risposte dei modelli determinano i passaggi successivi: richiami, chiarimenti e interruzioni non sono errori da mettere in scena in anticipo.
 
 ## Conversazioni con A e B
 
-1. Seleziona **Model A nel sito S2S**, quindi premi **Avvia Model A** in NEB. NEB apre la conversazione con la battuta approvata, ascolta la risposta e prosegue in modo adattivo.
-2. Segui tempo, turni utente e turni modello separati. Le battute NEB contano come turni utente. Usa **Pausa**, **Riprendi** o **Rispondi ora** quando disponibili. Il massimo di durata e i limiti Live rimangono protezioni operative; verifica sempre come si è chiusa la conversazione.
+1. Seleziona **Model A nel sito S2S**, quindi premi **Avvia Model A** in NEB. NEB apre la conversazione con la battuta approvata, ascolta la risposta e prosegue in modo adattivo. Ogni battuta della trascrizione mostra il proprio **Turno N** (Turno 1 è l’apertura NEB), da usare negli appunti.
+2. Segui tempo, turni utente e turni modello separati. Le battute NEB contano come turni utente. Usa **Pausa**, **Riprendi** o **Rispondi ora** quando disponibili. Il massimo di durata e i limiti Live rimangono protezioni operative; verifica sempre come si è chiusa la conversazione. Negli ultimi 90 secondi prima dei minuti massimi NEB passa alla chiusura; se il limite arriva mentre NEB parla, la frase viene completata e poi la live va in pausa con **Durata massima dello scenario raggiunta**: premi Termina.
 3. Aggiungi osservazioni in **Appunti Model A** e, se utili, screenshot. Gli appunti restano distinti dalla trascrizione automatica e dalle registrazioni. Il riquadro contiene anche **Note generali A/B**.
 4. Premi **Termina Model A** quando la conversazione è completa. Servono almeno un intervento NEB e una risposta del modello per considerarla completata.
-5. Seleziona **Model B nel sito S2S**, poi premi **Avvia Model B** in NEB. Il cambio di modello sul sito è manuale. B riceve gli stessi obiettivi e la stessa apertura; i successivi interventi reagiscono alle sue risposte.
+5. Seleziona **Model B nel sito S2S**, poi premi **Avvia Model B** in NEB. Il cambio di modello sul sito è manuale. Alla fine di A, NEB prepara in pochi secondi una **traccia per Model B** con gli intenti di ogni turno di A (cosa ha chiesto, quali complicazioni ha introdotto), senza le frasi: B affronta le stesse cose nello stesso ordine con parole diverse. Se la traccia non è disponibile, viene ritentata all’avvio di B e in ultima istanza B usa come riferimento le battute dette con A.
 6. Per B il riferimento usa i turni utente effettivi di A, con un intervallo consigliato di **±3 turni** e almeno un turno. Mantieni durata, energia, materiale e difficoltà comparabili; il conteggio non sostituisce il raggiungimento degli obiettivi.
 7. Premi **Termina Model B** per passare alle evidenze. L'analisi non parte automaticamente.
 

@@ -15,12 +15,13 @@ it('accepts the one-object array wrapper and code fence, and ignores nested stri
   expect(partialDecision('{"transcript":"dice \\"text\\": \\"x\\"","text":"ok"}')).toMatchObject({ text: { value: 'ok', complete: true } })
 })
 
-it('waits for a reasonably long first sentence, then cuts at every sentence end', () => {
+it('waits for a long first segment, then cuts at sentence ends without short pieces', () => {
   const splitter = new SentenceSplitter()
+  const first = 'Sì. Partirei dai log, sempre, e poi guarderei le metriche.'
   expect(splitter.take('Sì. ', false)).toEqual([])
-  expect(splitter.take('Sì. Partirei dai log, sempre. Poi', false)).toEqual(['Sì. Partirei dai log, sempre.'])
-  expect(splitter.take('Sì. Partirei dai log, sempre. Poi controllerei 3.5 volte! Fine', false)).toEqual(['Poi controllerei 3.5 volte!'])
-  expect(splitter.take('Sì. Partirei dai log, sempre. Poi controllerei 3.5 volte! Fine', true)).toEqual(['Fine'])
+  expect(splitter.take(`${first} Poi`, false)).toEqual([])
+  expect(splitter.take(`${first} Poi controllerei 3.5 volte il deploy! Ok. Fine`, false)).toEqual([`${first} Poi controllerei 3.5 volte il deploy!`])
+  expect(splitter.take(`${first} Poi controllerei 3.5 volte il deploy! Ok. Fine`, true)).toEqual(['Ok. Fine'])
 })
 
 it('breaks a long clause without a full stop at its last pause', () => {
@@ -43,7 +44,8 @@ it('collects SSE chunks split across reads, skipping comments, with the usage fr
   expect(seen).toEqual(['{"act', '{"action":"wait"}'])
 })
 
-it('sends a short opening reaction to the voice on its own', () => {
-  expect(new SentenceSplitter().take('Cosa?! Il modulo cargo con i pasti', false)).toEqual(['Cosa?!'])
-  expect(new SentenceSplitter().take('Ah, ok. Allora', false)).toEqual(['Ah, ok.'])
+it('keeps a short opening reaction with the sentence after it, so the voice leaves no gap', () => {
+  const reply = 'Sì, volentieri! Ma aspetta, c’è un dettaglio pratico: ho solo due fornelli. Come gestisco i tempi?'
+  expect(new SentenceSplitter().take(reply, false)).toEqual(['Sì, volentieri! Ma aspetta, c’è un dettaglio pratico: ho solo due fornelli.'])
+  expect(new SentenceSplitter().take('Cosa?! Il modulo cargo con i pasti', false)).toEqual([])
 })
