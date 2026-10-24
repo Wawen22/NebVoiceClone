@@ -1,4 +1,4 @@
-import { S2S_REVIEW_MODEL, parseReviewRequest, parseReviewReport, parseScenarioExtraction, targetMinutes, type ReviewRequest, type ReviewResponse, type ReviewReport } from '../../shared/s2sReview'
+import { S2S_REVIEW_MODEL, parseReviewRequest, parseReviewReport, parseScenarioExtraction, targetMinutes, type ReviewAudio, type ReviewRequest, type ReviewResponse, type ReviewReport, type ReviewRun } from '../../shared/s2sReview'
 import { S2S_PLAYBOOK } from './s2sPlaybook'
 import type { VoiceGender } from '../../shared/contracts'
 
@@ -45,6 +45,7 @@ const analysisRules = `ANALISI A/B SECONDO IL PLAYBOOK v14 (le sezioni citate so
 5. Cluster (§8, §14): solo etichette dello schema, solo con prova reale, severity tra quelle documentate al §14.1 (Wrong Accent / Variant, Response Not Locally Relevant e Wrong Grammatical Gender solo Moderate/Major). Interrupted User solo con perdita reale del floor, non per un backchannel o un turno separato creato dal recording (§0.1). Latency da circa 4+ s, non se entrambi i modelli rallentano allo stesso modo (§1.7). Bad ASR solo se la risposta dimostra un fraintendimento (§7.3). Wrong Accent sempre con una Naturalness coerente, turno e parole esatte (§1.2). Overacted secondo §0.5; Bridging distinto da Looping/LLMisms (§0.7). Cerca in modo sistematico anche Wrong Grammatical Gender, Wrong Language, Inaccuracy, Instruction Quality, Failed Correction e Task Success parziale, i più spesso mancati in it-IT (§11). Le battute NEB con manual=true sono interventi dell'utente, non errori del modello.
 6. Evidenze (§9, §17): per ogni voto non banale la triade scelta → prova → collegamento, con confronto A/B. Cita i turni come "Turn N" con il numero turn della cronologia, da verificare sulla Timeline; mai i turni previsti dal piano. Nessun timestamp inventato: atMs è un orologio locale, non la Timeline. Ripetizioni 1–3: tutte; oltre 3: stima del totale e almeno 3 esempi.
 7. rationale in inglese, scritta dopo i voti e coerente con essi, nel formato del §17.6, con queste intestazioni esatte, una per paragrafo: "Overall Preference — Model A preferred:" (o Model B); per Naturalness / Engagement / Aesthetics, Utility, Audio Quality e Conversational Dynamics "<Dimension> — Model A preferred:" oppure "<Dimension> — Both good:", "— Both bad:", "— Tie:", "— Skip:" (un pareggio pulito ha una frase breve); "Task Success — Model A, Partial:" o "— Model A, Fail:" per ogni Partial/Fail, con il Pass dell'altro citato in breve; "Flagged Error Cluster — Model A, <label>:" per ogni cluster. Nessuna frase vaga senza prova e nessun paragrafo per cluster non selezionati. Brevi citazioni italiane restano in italiano.
+8. Comparabilità e prove temporali: prima di scrivere comparability confronta per A e per B quali obiettivi comuni del piano sono stati davvero affrontati (argomenti, richieste, complicazioni, chiusura) e la durata; segnala ogni obiettivo coperto da un solo modello e non scrivere «perfettamente comparabile» se ci sono differenze. timing di ogni run misura, per ogni turno NEB, quanto dopo la fine della voce NEB il modello inizia a parlare nella cattura della scheda (0 = parlava già) e quanti secondi il modello ha parlato durante NEB: è una misura locale, non la Timeline. Un gap di circa 4+ s solo per un modello è un candidato Latency, parlato del modello durante NEB un candidato Interrupted User o backchannel: proponili come punti da verificare nella Timeline, mai come prova. Nella rationale non affermare che non ci sono latenze o interruzioni se non sono verificate: scrivi che il turn-taking va confermato nella Timeline. Un'ultima risposta del modello partial o mancante (sessione chiusa mentre parlava) non sostiene da sola un voto decisivo: segnalalo in limitations.
 summary, comparability, limitations e reason/evidence di dimensioni, Task Success e cluster in italiano.`
 
 const str = { type: 'string' }
@@ -72,6 +73,44 @@ const reportSchema = { type: 'object', additionalProperties: false, properties: 
   clusters: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { model: { type: 'string', enum: ['A', 'B'] }, label: { type: 'string', enum: Object.keys(CLUSTER_SEVERITIES) }, severity: { type: 'string', enum: ['Minor', 'Moderate', 'Major', 'Catastrophic'] }, evidence, reason: str, needsVerification: { type: 'boolean' } }, required: ['model', 'label', 'severity', 'evidence', 'reason', 'needsVerification'] } },
   summary: str, comparability: str, limitations: evidence, rationale: str
 }, required: ['scenarioType', 'decisiveDimension', 'dimensions', 'taskSuccess', 'clusters', 'summary', 'comparability', 'limitations', 'rationale'] }
+
+/** Voiced spans (ms on the run clock) of the model-only tab capture, with the live controller's threshold. */
+function captureSpans(audio: readonly ReviewAudio[]): { start: number; end: number }[] {
+  const spans: { start: number; end: number }[] = []
+  for (const item of audio) {
+    if (item.source !== 'live' || item.format !== 'wav' || item.startMs === null) continue
+    const pcm = Buffer.from(item.data, 'base64').subarray(44)
+    let current: { start: number; end: number } | null = null
+    for (let frame = 0; (frame + 1) * 3200 <= pcm.length; frame++) {
+      let sum = 0
+      for (let i = 0; i < 3200; i += 2) { const value = pcm.readInt16LE(frame * 3200 + i) / 32768; sum += value * value }
+      if (Math.sqrt(sum / 1600) < 0.008) continue
+      const at = item.startMs + frame * 100
+      // Pauses under 0.7 s are inside one reply.
+      if (current && at - current.end <= 700) current.end = at + 100
+      else { if (current) spans.push(current); current = { start: at, end: at + 100 } }
+    }
+    if (current) spans.push(current)
+  }
+  return spans.sort((a, b) => a.start - b.start)
+}
+const seconds = (ms: number): number => Math.round(ms / 100) / 10
+/**
+ * For each NEB line whose playback end is known: how long after it the model started speaking
+ * (0 if it already was) and how much it spoke over NEB. Local measures, to be checked on the Timeline.
+ */
+export function replyTimings(run: Pick<ReviewRun, 'history' | 'audio'>): { turn: number; modelStartsAfterS: number | null; modelSpeechDuringNebS: number }[] {
+  const spans = captureSpans(run.audio)
+  if (!spans.length) return []
+  return run.history.flatMap((item, index) => {
+    const end = item.endMs
+    if (item.role !== 'neb' || end === undefined) return []
+    const ongoing = spans.some(span => span.start < end && span.end > end)
+    const next = spans.find(span => span.start >= end)
+    const during = spans.reduce((total, span) => total + Math.max(0, Math.min(span.end, end) - Math.max(span.start, item.atMs)), 0)
+    return [{ turn: index + 1, modelStartsAfterS: ongoing ? 0 : next ? seconds(next.start - end) : null, modelSpeechDuringNebS: seconds(during) }]
+  })
+}
 
 /** The provider returns dimensions keyed by field; the session keeps the named list the UI shows. */
 function reportFromProvider(raw: unknown): ReviewReport {
@@ -138,7 +177,7 @@ export async function runS2SReview(value: unknown, options: { apiKey?: string; s
   if (!apiKey) throw new Error('Configura OPENROUTER_API_KEY in .env.local e riavvia NEB.')
   const limits = REQUEST_LIMITS[operation]
   const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(limits.timeoutMs)])
-  const content: unknown[] = [{ type: 'text', text: JSON.stringify({ operation, targetMinutes: targetMinutes(session), minMinutes: session.minMinutes, maxMinutes: session.maxMinutes, durationSource: session.durationSource, scenario: session.scenario, whatToDo: session.whatToDo, skills: session.skills, targetUserTurns: session.targetTurns, uiOptions: session.uiOptions, ...(operation === 'plan' && options.speakerGender ? { speakerGender: options.speakerGender } : {}), ...(operation === 'analyze' ? { plan: session.plan, notes: session.notes, runs: Object.fromEntries((['A', 'B'] as const).map(subject => { const run = session.runs[subject]; return [subject, { ...run, history: run.history.map((item, index) => ({ turn: index + 1, ...item })), audio: run.audio.map(({ data: _data, ...meta }) => meta), screenshots: run.screenshots.map(({ name }) => ({ name })) }] })) } : {}) }) }]
+  const content: unknown[] = [{ type: 'text', text: JSON.stringify({ operation, targetMinutes: targetMinutes(session), minMinutes: session.minMinutes, maxMinutes: session.maxMinutes, durationSource: session.durationSource, scenario: session.scenario, whatToDo: session.whatToDo, skills: session.skills, targetUserTurns: session.targetTurns, uiOptions: session.uiOptions, ...(operation === 'plan' && options.speakerGender ? { speakerGender: options.speakerGender } : {}), ...(operation === 'analyze' ? { plan: session.plan, notes: session.notes, runs: Object.fromEntries((['A', 'B'] as const).map(subject => { const run = session.runs[subject]; return [subject, { ...run, history: run.history.map((item, index) => ({ turn: index + 1, ...item })), timing: replyTimings(run), audio: run.audio.map(({ data: _data, ...meta }) => meta), screenshots: run.screenshots.map(({ name }) => ({ name })) }] })) } : {}) }) }]
   if (outlining) content[0] = { type: 'text', text: JSON.stringify({ plan: session.plan, conversationWithModelA: session.runs.A.history.map(({ role, text, partial }) => ({ speaker: role === 'neb' ? 'NEB' : 'Model A', text, ...(partial ? { partial: true } : {}) })) }) }
   else for (const image of session.scenarioImages) { content.push({ type: 'text', text: `Screenshot scenario: ${image.name}` }, { type: 'image_url', image_url: { url: image.dataUrl } }) }
   if (extracting) content[0] = { type: 'text', text: 'Compila i campi esclusivamente con quanto è leggibile negli screenshot allegati. Non generare un piano.' }

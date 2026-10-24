@@ -189,6 +189,9 @@ autorizzano il parlato ignorano qualsiasi testo da pronunciare.
 Se mancano campi essenziali, NEB tenta una correzione. Riutilizza la trascrizione
 riconosciuta oppure, se manca, trascrive separatamente lo stesso audio prima di
 formulare una risposta testuale. Non usa gli screenshot per inventare la domanda.
+Le risposte lunghe dell'interlocutore vengono trascritte a pezzi di circa 12 secondi, a ogni pausa,
+mentre parla: a fine turno resta da elaborare solo l'ultimo pezzo, e NEB risponde prima. Se un pezzo
+non si trascrive, NEB invia l'intervento completo come prima.
 Quando la trascrizione separata è vuota, riprende l'ascolto senza rispondere
 automaticamente a materiale già presente. Tutte le fasi restano entro il timeout
 originale; costo e tempo comprendono le richieste effettuate. Gli importi conosciuti

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LiveController, type LiveTimingRecorder } from './controller'
+import { LiveController, liveElapsedMs, type LiveTimingRecorder } from './controller'
 import type { LiveConfig, LiveDecision, LiveTextEvent, LiveTurnRequest } from '../../../shared/live'
 import type { LiveMaterial } from '../../../shared/liveMaterials'
 
@@ -12,17 +12,18 @@ const frame = (voice = false): Uint8Array => {
   return pcm
 }
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (error: unknown) => void; const promise = new Promise<T>((r, j) => { resolve = r; reject = j }); return { promise, resolve, reject } }
-function setup() {
+function setup(options: { transcribe?: boolean } = {}) {
   let now = 0
-  const requests: LiveTurnRequest[] = [], signals: AbortSignal[] = []
-  const replies: ReturnType<typeof deferred<LiveDecision>>[] = []
+  const requests: LiveTurnRequest[] = [], signals: AbortSignal[] = [], transcriptions: LiveTurnRequest[] = []
+  const replies: ReturnType<typeof deferred<LiveDecision>>[] = [], transcribed: ReturnType<typeof deferred<LiveDecision>>[] = []
   const plays: { text: string; signal: AbortSignal; start: () => boolean; timing: LiveTimingRecorder; done: ReturnType<typeof deferred<void>> }[] = []
   const controller = new LiveController({ now: () => now, changed: () => undefined,
     decide: (request, signal) => { requests.push(request); signals.push(signal); const next = deferred<LiveDecision>(); replies.push(next); return next.promise },
-    speak: (text, signal, start, timing) => { const done = deferred<void>(); plays.push({ text, signal, start, timing, done }); return done.promise }
+    speak: (text, signal, start, timing) => { const done = deferred<void>(); plays.push({ text, signal, start, timing, done }); return done.promise },
+    ...(options.transcribe ? { transcribe: (request: LiveTurnRequest) => { transcriptions.push(request); const next = deferred<LiveDecision>(); transcribed.push(next); return next.promise } } : {})
   })
   const feed = (count: number, voice = false) => { for (let i = 0; i < count; i++) { now += 100; controller.feed(frame(voice)); controller.tick() } }
-  return { controller, requests, signals, replies, plays, feed, jump: (ms: number) => { now += ms }, advance: (ms: number) => { now += ms; controller.tick() } }
+  return { controller, requests, signals, replies, plays, feed, transcriptions, transcribed, jump: (ms: number) => { now += ms }, advance: (ms: number) => { now += ms; controller.tick() } }
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
 
@@ -586,6 +587,70 @@ describe('NEB Live free conversation', () => {
     h.replies[0].resolve(decision()); await settle(); h.feed(1, true)
     expect(h.plays).toHaveLength(1)
     expect(h.controller.snapshot.history[0].partial).toBeUndefined()
+  })
+
+  it('waits for the reply to end on Termina and keeps it in the record', async () => {
+    const h = setup(); h.controller.start(config, false)
+    await h.controller.finishAfterReply()
+    h.feed(10, true)
+    let closed = false; void h.controller.finishAfterReply().then(() => { closed = true })
+    expect(h.controller.snapshot.message).toContain('Chiusura')
+    h.feed(10, true)
+    expect(h.requests).toHaveLength(0)
+    h.feed(15)
+    expect(h.requests[0]).toMatchObject({ transcribeOnly: true }); expect(h.requests[0].audioPcm!.length).toBeGreaterThan(0)
+    h.replies[0].resolve({ action: 'wait', transcript: 'Ecco il riepilogo finale.', text: '', reason: 'Trascrizione', costUsd: 0.001, qwenMs: 0 }); await settle()
+    expect(closed).toBe(true)
+    expect(h.controller.snapshot.phase).toBe('completed')
+    expect(h.controller.snapshot.history.at(-1)).toMatchObject({ role: 'interlocutor', text: 'Ecco il riepilogo finale.' })
+    expect(h.controller.snapshot.history.at(-1)?.partial).toBeUndefined()
+  })
+
+  it('lets a guided reply run past the time limit, transcribes it, then pauses', async () => {
+    const guided = { ...config, s2s: { plan: 'Piano', subject: 'A' as const, targetMinutes: 3, targetTurns: 4 } }
+    const h = setup(); h.controller.start(guided, false, { maxDurationMs: 60000 }); h.feed(5, true); h.jump(61000); h.feed(5, true)
+    expect(h.controller.snapshot.phase).toBe('listening'); expect(h.controller.snapshot.message).toContain('Attendo la fine')
+    h.feed(15)
+    expect(h.requests.at(-1)).toMatchObject({ transcribeOnly: true })
+    h.replies.at(-1)!.resolve({ action: 'wait', transcript: 'Ultime parole del modello.', text: '', reason: 'Trascrizione', costUsd: 0, qwenMs: 0 }); await settle()
+    expect(h.controller.snapshot.phase).toBe('paused'); expect(h.controller.snapshot.message).toContain('Durata massima')
+    expect(h.controller.snapshot.history.at(-1)?.text).toBe('Ultime parole del modello.')
+  })
+
+  it('transcribes a long reply in pieces and sends only the tail at the end', async () => {
+    const h = setup({ transcribe: true }); h.controller.start(config, false)
+    h.feed(125, true); h.feed(3)
+    expect(h.transcriptions).toHaveLength(1); expect(h.transcriptions[0].transcribeOnly).toBe(true)
+    h.feed(20, true); h.feed(15)
+    expect(h.requests).toHaveLength(0)
+    h.transcribed[0].resolve({ action: 'wait', transcript: 'Prima parte.', text: '', reason: 'Trascrizione', costUsd: 0.001, qwenMs: 0 }); await settle()
+    expect(h.requests[0]).toMatchObject({ heardBefore: 'Prima parte.' })
+    expect(h.requests[0].audioPcm!.length).toBeLessThan(40 * 3200)
+    h.replies[0].resolve(decision()); await settle()
+    expect(h.controller.snapshot.history[0].text).toBe('Prima parte. Come affronti il debugging?')
+  })
+
+  it('answers from the pieces alone when the turn ends right after one, and falls back to the whole reply', async () => {
+    const known = setup({ transcribe: true }); known.controller.start(config, false)
+    known.feed(125, true); known.feed(15)
+    known.transcribed[0].resolve({ action: 'wait', transcript: 'Tutto qui.', text: '', reason: 'Trascrizione', costUsd: 0, qwenMs: 0 }); await settle()
+    expect(known.requests[0]).toMatchObject({ transcript: 'Tutto qui.' }); expect(known.requests[0].audioPcm).toBeUndefined()
+    const failed = setup({ transcribe: true }); failed.controller.start(config, false)
+    failed.feed(125, true); failed.feed(3); failed.feed(20, true); failed.feed(15)
+    failed.transcribed[0].resolve({ action: 'wait', transcript: '', text: '', reason: 'Errore', retryable: true, costUsd: null, qwenMs: 0 }); await settle()
+    expect(failed.requests[0].heardBefore).toBeUndefined(); expect(failed.requests[0].audioPcm!.length).toBeGreaterThan(140 * 3200)
+  })
+
+  it('records when NEB stops speaking and freezes the clock while paused', async () => {
+    const h = setup(); h.controller.start(config, true)
+    h.replies[0].resolve({ ...decision(), transcript: '' }); await settle(); h.feed(3); h.plays[0].start(); h.jump(2000); h.plays[0].done.resolve(); await settle()
+    const line = h.controller.snapshot.history[0]
+    expect(line.endMs! - line.atMs).toBe(2000)
+    h.controller.pause(); const stoppedAt = h.controller.snapshot.stoppedAt!
+    h.jump(60000)
+    expect(liveElapsedMs(h.controller.snapshot, Number.MAX_SAFE_INTEGER)).toBe(stoppedAt - h.controller.snapshot.startedAt)
+    h.controller.resume()
+    expect(h.controller.snapshot.stoppedAt).toBeNull()
   })
 
   it('drops a reply in preparation when the user types a line', async () => {

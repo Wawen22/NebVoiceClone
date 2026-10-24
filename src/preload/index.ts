@@ -27,6 +27,7 @@ const api: DesktopApi = {
     finally { ipcRenderer.removeListener('live:text', listener) }
   },
   cancelLiveTurn: (id) => ipcRenderer.invoke('live:cancel', id),
+  transcribeLiveAudio: (request) => ipcRenderer.invoke('live:transcribe', request),
   getLiveCaptureSources: () => ipcRenderer.invoke('live:captureSources'),
   captureLiveSource: (id) => ipcRenderer.invoke('live:captureSource', id),
   readLiveClipboardImage: () => ipcRenderer.invoke('live:clipboardImage'),

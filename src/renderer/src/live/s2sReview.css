@@ -79,6 +79,16 @@
 .s2s-dimensions strong { color: #a7e2ca; font-size: 12px; }
 .s2s-result > label { margin-top: 24px; }
 .s2s-result textarea { min-height: 260px; }
+.s2s-reader { display: flex; flex-direction: column; width: min(980px, calc(100vw - 32px)); height: calc(100vh - 48px); padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--soft); }
+.s2s-reader:not([open]) { display: none; }
+.s2s-reader::backdrop { background: #050a10d9; }
+.s2s-reader header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--border); }
+.s2s-reader h2 { margin: 0; font-size: 18px; }
+.s2s-reader-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.s2s-reader-tools span { min-width: 48px; color: var(--muted); font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
+.s2s-reader-text { flex: 1; overflow: auto; padding: 24px clamp(16px, 5vw, 56px) 40px; }
+.s2s-reader-text p { max-width: 72ch; margin: 0 auto 1.1em; color: #eef4f6; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.s2s-reader-text strong { color: var(--accent); }
 .s2s-busy { display: flex; align-items: center; gap: 10px; padding: 10px 0; color: #b6e0d4; font-size: 12px; }
 .s2s-busy > span { margin-left: auto; color: #adc3cc; }
 .s2s-replace { padding: 12px; margin-bottom: 10px; background: #243029; border-radius: 8px; }

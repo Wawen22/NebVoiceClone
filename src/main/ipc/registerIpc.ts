@@ -141,6 +141,13 @@ export function registerIpc(
     try { return await generateLiveTurn(request, { signal: operation.controller.signal, onText }) }
     finally { if (activeLiveTurn === operation) activeLiveTurn = null }
   })
+  ipcMain.handle('live:transcribe', async (event, value: unknown) => {
+    assertTrusted(event.sender, event.senderFrame)
+    const request = parseLiveTurnRequest(value)
+    if (!request.transcribeOnly) throw new Error('Richiesta di trascrizione NEB Live non valida.')
+    // Beside the live turn: a piece of a long reply must neither cancel the turn nor be cancelled by it.
+    return generateLiveTurn(request)
+  })
   ipcMain.handle('live:cancel', (event, id: unknown) => {
     assertTrusted(event.sender, event.senderFrame)
     if (id !== undefined && (typeof id !== 'string' || !id.trim() || id.length > 100)) throw new Error('Identificativo NEB Live non valido.')

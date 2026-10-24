@@ -11,7 +11,7 @@ export interface ScenarioExtraction { scenario: string; whatToDo: string; skills
 export interface GuidedContext { plan: string; subject: Subject; targetMinutes: number; targetTurns: number; openingText?: string; reference?: string; maxMinutes?: number }
 export interface GuidedTurnContext extends GuidedContext { elapsedSeconds: number; userTurns: number }
 export interface ReviewAudio { id: string; name: string; format: 'wav' | 'mp3' | 'm4a' | 'ogg' | 'flac'; data: string; source: 'live' | 'upload'; turn: number | null; startMs: number | null }
-export interface ReviewUtterance extends LiveHistoryItem { id: string; atMs: number }
+export interface ReviewUtterance extends LiveHistoryItem { id: string; atMs: number; endMs?: number }
 /** outline: Model A's trajectory as intents, written once A ends, so B covers the same ground in its own words. */
 export interface ReviewRun { history: ReviewUtterance[]; audio: ReviewAudio[]; notes: string; screenshots: LiveImageData[]; durationMs: number; captureWarning: string; finished: boolean; outline?: string }
 export interface ReviewDimension { name: string; choice: string; reason: string; evidence: string[] }
@@ -147,7 +147,7 @@ export function parseReviewSession(value: unknown): ReviewSession {
   if (v.schemaVersion !== 1 || !['scenario', 'plan', 'A', 'B', 'evidence', 'result'].includes(String(v.stage))) throw new Error('Sessione S2S non valida.')
   const minMinutes = num(v.minMinutes, 1, 60), maxMinutes = num(v.maxMinutes, minMinutes, 60)
   const parseRun = (value: unknown): ReviewRun => { const r = obj(value); return {
-    history: list(r.history, 400, item => { const h = obj(item); if (h.role !== 'neb' && h.role !== 'interlocutor') throw new Error('Ruolo S2S non valido.'); return { id: txt(h.id, 100), role: h.role, text: txt(h.text, 16000), atMs: num(h.atMs, 0, 86400000), ...(h.partial === undefined ? {} : { partial: bool(h.partial) }), ...(h.manual === undefined ? {} : { manual: bool(h.manual) }) } }),
+    history: list(r.history, 400, item => { const h = obj(item); if (h.role !== 'neb' && h.role !== 'interlocutor') throw new Error('Ruolo S2S non valido.'); return { id: txt(h.id, 100), role: h.role, text: txt(h.text, 16000), atMs: num(h.atMs, 0, 86400000), ...(h.partial === undefined ? {} : { partial: bool(h.partial) }), ...(h.manual === undefined ? {} : { manual: bool(h.manual) }), ...(h.endMs === undefined ? {} : { endMs: num(h.endMs, 0, 86400000) }) } }),
     audio: list(r.audio, 100, parseReviewAudio), notes: txt(r.notes, 40000), screenshots: list(r.screenshots, 6, parseLiveImageData), durationMs: num(r.durationMs, 0, 86400000), captureWarning: txt(r.captureWarning, 3000), finished: bool(r.finished), ...(r.outline === undefined ? {} : { outline: txt(r.outline, 4000) }) } }
   const parsedRuns = { A: parseRun(runs.A), B: parseRun(runs.B) }
   const totalAudio = [...parsedRuns.A.audio, ...parsedRuns.B.audio].reduce((n, a) => n + a.data.length, 0)

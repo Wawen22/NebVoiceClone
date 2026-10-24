@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, Clipboard, Download, ImagePlus, LoaderCircle, Pause, Play, Plus, RotateCcw, Send, Square, Trash2, Upload, X } from 'lucide-react'
+import { ArrowRight, Check, Clipboard, Download, ImagePlus, LoaderCircle, Maximize2, Pause, Play, Plus, RotateCcw, Send, Square, Trash2, Upload, X } from 'lucide-react'
 import { SpeakingIndicator } from './SpeakingIndicator'
 import { applyScenarioExtraction, estimatedTurns, newReviewSession, scenarioNumbersProblem, parseReviewSession, scenarioOverrides, targetMinutes, trajectoryReference, turnRange, type ReviewRequest, type ReviewResponse, type ReviewSession, type ReviewStage, type ScenarioField, type Subject } from '../../../shared/s2sReview'
 import type { LiveConfig } from '../../../shared/live'
 import type { LiveImageData } from '../../../shared/liveMaterials'
 import type { LiveConversation } from './useLiveConversation'
 import { LiveTranscript } from './LiveTranscript'
+import { liveElapsedMs } from './controller'
 import { bytesBase64, pcmReviewAudio } from './reviewAudio'
 import './s2sReview.css'
 
@@ -27,7 +28,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
   const [audioOpen, setAudioOpen] = useState(false), [turn, setTurn] = useState(1), [now, setNow] = useState(performance.now())
   const [replace, setReplace] = useState(false), [restarting, setRestarting] = useState<Subject | null>(null)
   const [extractionStatus, setExtractionStatus] = useState('')
-  const [typed, setTyped] = useState('')
+  const [typed, setTyped] = useState(''), [reading, setReading] = useState(false), [closing, setClosing] = useState(false)
   const mounted = useRef(true), request = useRef<string | null>(null), subjectRef = useRef<Subject | null>(null), saveError = useRef('')
   const frames = useRef<Uint8Array[]>([]), capture = useRef({ bytes: 0, sequence: -1, captureId: '', segmentAt: 0, warning: '' })
   const currentLive = useRef(live); currentLive.current = live
@@ -36,7 +37,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
   const run = session.runs[selected], aTurns = session.runs.A.history.filter(h => h.role === 'neb').length
   const userTurns = subject ? live.snapshot.history.filter(h => h.role === 'neb').length : run.history.filter(h => h.role === 'neb').length
   const [low, high] = turnRange(stage === 'B' ? aTurns : 0, session.targetTurns)
-  const elapsed = subject && live.snapshot.startedAt ? now - live.snapshot.startedAt : run.durationMs
+  const elapsed = subject && live.snapshot.startedAt ? liveElapsedMs(live.snapshot, now) : run.durationMs
   const locked = Boolean(busy || subject || live.locked)
   const stepIndex = steps.findIndex(([id]) => id === stage)
 
@@ -83,7 +84,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
   useEffect(() => { if (!subject) return; const timer = setInterval(() => setNow(performance.now()), 1000); return () => clearInterval(timer) }, [subject])
   useEffect(() => {
     if (!subject || !live.snapshot.history.length) return
-    patchRun(subject, { history: structuredClone(live.snapshot.history), durationMs: Math.max(0, performance.now() - live.snapshot.startedAt) })
+    patchRun(subject, { history: structuredClone(live.snapshot.history), durationMs: liveElapsedMs(live.snapshot, performance.now()) })
   // History identity changes only when an utterance is added/updated, not on meter packets.
   }, [subject, live.snapshot.history])
   useEffect(() => window.neb.onS2SAudio(event => {
@@ -121,6 +122,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
     }
     finally { if (request.current === id) { request.current = null; if (mounted.current) setBusy('') } }
   }
+  function copyRationale(): void { void navigator.clipboard.writeText(state.current.report?.rationale ?? '').catch(e => setError(`Copia non riuscita: ${message(e)}`)) }
   function sayNow(): void { if (typed.trim() && live.sayNow(typed)) setTyped('') }
   function cancel(): void { const id = request.current; request.current = null; setBusy(''); if (id) void window.neb.cancelS2SReview(id).catch(e => setError(message(e))) }
   async function start(model: Subject): Promise<void> {
@@ -143,13 +145,19 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
     await live.start(guided, true, undefined, { maxDurationMs: s.maxMinutes * 60000, interruptMs: 2000, ...(silenceMs ? { silenceMs } : {}) })
     if (!live.isLocked()) { subjectRef.current = null; setSubject(null) }
   }
-  function finish(): void {
+  /** Waits for the model's current reply and transcribes it first; a second click ends at once. */
+  async function finish(now = false): Promise<void> {
     const model = subjectRef.current
     if (!model) return
+    if (!now && live.active) {
+      setClosing(true)
+      try { await live.finishAfterReply() } finally { setClosing(false) }
+      if (subjectRef.current !== model) return
+    }
     live.stop(); flushAudio()
     const snapshot = live.getSnapshot(), captured = state.current.runs[model]
     const hasExchange = snapshot.history.some(h => h.role === 'neb') && snapshot.history.some(h => h.role === 'interlocutor')
-    patchRun(model, { history: structuredClone(snapshot.history), durationMs: Math.max(0, performance.now() - snapshot.startedAt), finished: hasExchange,
+    patchRun(model, { history: structuredClone(snapshot.history), durationMs: liveElapsedMs(snapshot, performance.now()), finished: hasExchange,
       captureWarning: capture.current.warning || (captured.audio.length ? '' : 'Nessun audio della scheda conservato. Puoi aggiungere i file ufficiali.') })
     subjectRef.current = null; setSubject(null)
     if (!hasExchange) setError('Conversazione incompleta: servono almeno un intervento NEB e una risposta del modello. Puoi riprovare.')
@@ -248,7 +256,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
           </form>}
           <div className="s2s-live-controls">{!subject && !run.finished && <button className="primary-button" disabled={!loaded || !canStart || Boolean(busy)} onClick={() => void start(stage as Subject)}><Play size={16} />Avvia Model {stage}</button>}
             {!subject && run.finished && <>{stage === 'A' ? <button className="primary-button" disabled={Boolean(busy)} onClick={() => go('B')}><ArrowRight size={16} />{session.runs.B.finished ? 'Vai a Model B' : 'Torna a Model B'}</button> : <button className="primary-button" disabled={Boolean(busy)} onClick={() => go('evidence')}><ArrowRight size={16} />Vai alle evidenze</button>}<button className="secondary-button" disabled={Boolean(busy) || restarting === stage} onClick={() => setRestarting(stage as Subject)}><RotateCcw size={15} />Riavvia Model {stage}</button></>}
-            {subject && <>{live.active && <button className="secondary-button" onClick={live.pause}><Pause size={15} />Pausa</button>}{live.snapshot.phase === 'paused' && <button className="secondary-button" disabled={Boolean(prerequisites)} onClick={() => void live.resume()}><Play size={15} />Riprendi</button>}{live.active && live.snapshot.phase !== 'speaking' && <button className="secondary-button" disabled={!live.canRespond} onClick={live.respondNow} title="NEB risponde subito a quanto detto finora, anche interrompendo il modello">Rispondi ora</button>}<button className="primary-button" disabled={live.starting} onClick={finish}><Square size={15} />Termina Model {subject}</button></>}
+            {subject && <>{live.active && <button className="secondary-button" onClick={live.pause}><Pause size={15} />Pausa</button>}{live.snapshot.phase === 'paused' && <button className="secondary-button" disabled={Boolean(prerequisites)} onClick={() => void live.resume()}><Play size={15} />Riprendi</button>}{live.active && live.snapshot.phase !== 'speaking' && <button className="secondary-button" disabled={!live.canRespond} onClick={live.respondNow} title="NEB risponde subito a quanto detto finora, anche interrompendo il modello">Rispondi ora</button>}<button className="primary-button" disabled={live.starting} onClick={() => void finish(closing)} title={closing ? 'Chiude subito senza attendere la fine della risposta del modello' : 'Attende la fine della risposta del modello, la trascrive e chiude'}><Square size={15} />{closing ? 'Termina subito' : `Termina Model ${subject}`}</button></>}
           </div>{!subject && prerequisites && <p className="s2s-warning">{prerequisites}</p>}
           <details className="s2s-plan-reference"><summary>Piano confermato</summary><pre>{session.plan}</pre></details>
         </>}
@@ -267,9 +275,10 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
           <h4>Dimensioni da selezionare</h4><div className="s2s-dimensions">{session.report.dimensions.map(d => <section key={d.name}><div><h4>{d.name}</h4><strong>{d.choice}</strong></div><p>{d.reason}</p><ul>{d.evidence.map((e, i) => <li key={i}>{e}</li>)}</ul></section>)}</div>
           <h4>Task Success</h4><p><strong>Model A · {session.report.taskSuccess.A}</strong> — {session.report.taskSuccess.reasonA}</p><p><strong>Model B · {session.report.taskSuccess.B}</strong> — {session.report.taskSuccess.reasonB}</p>
           <h4>Cluster proposti</h4>{!session.report.clusters.length && <p>Nessun cluster sufficientemente supportato.</p>}{session.report.clusters.map((c, i) => <section className="s2s-cluster" key={i}><h4>Model {c.model} · {c.label} · {c.severity}</h4><p>{c.reason}</p><ul>{c.evidence.map((e, j) => <li key={j}>{e}</li>)}</ul>{c.needsVerification && <p className="s2s-warning">Da verificare sulle evidenze ufficiali.</p>}</section>)}
+          {reading && <RationaleReader text={session.report.rationale} onCopy={copyRationale} onClose={() => setReading(false)} />}
           <h4>Comparabilità</h4><p>{session.report.comparability}</p><h4>Limiti e verifiche</h4><ul>{session.report.limitations.map((l, i) => <li key={i}>{l}</li>)}</ul>
           <label>Il tuo rationale · bozza AI in inglese<textarea rows={15} value={session.report.rationale} onChange={e => patch({ report: { ...session.report!, rationale: e.target.value } })} /></label>
-          <div className="s2s-actions"><button className="secondary-button" onClick={() => { void navigator.clipboard.writeText(session.report!.rationale).catch(e => setError(`Copia non riuscita: ${message(e)}`)) }}><Clipboard size={15} />Copia bozza</button><button className="secondary-button" onClick={() => go('evidence')}>Integra evidenze e rianalizza</button></div>
+          <div className="s2s-actions"><button className="secondary-button" onClick={() => setReading(true)}><Maximize2 size={15} />Leggi in grande</button><button className="secondary-button" onClick={copyRationale}><Clipboard size={15} />Copia bozza</button><button className="secondary-button" onClick={() => go('evidence')}>Integra evidenze e rianalizza</button></div>
         </div>}
       </main>
       {stage !== 'scenario' && stage !== 'plan' && <aside className="s2s-notes" aria-label="Appunti sempre visibili"><h3>Appunti · Model {selected}</h3>{!inConversation && <div className="s2s-tabs" role="group" aria-label="Appunti per modello">{(['A', 'B'] as const).map(model => <button key={model} className="secondary-button" aria-pressed={tab === model} onClick={() => setTab(model)}>Model {model}</button>)}</div>}<p>Osservazioni tue, distinte dalle prove registrate. Specifica turno o parole quando puoi.</p><label>Appunti Model {selected}<textarea aria-label={`Appunti Model ${selected}`} rows={8} maxLength={40000} disabled={Boolean(busy)} value={run.notes} onChange={e => patchRun(selected, { notes: e.target.value })} placeholder="Es. turno 3: pronuncia da riascoltare; risposta utile ma troppo diretta…" /></label>{attachControls}<ImageList images={images} remove={i => patchRun(selected, { screenshots: run.screenshots.filter((_, j) => j !== i) })} /><label>Note generali A/B<textarea rows={4} maxLength={40000} disabled={Boolean(busy)} value={session.notes} onChange={e => patch({ notes: e.target.value, report: null })} placeholder="Contesto condiviso, problemi di rete, confronto…" /></label><p className="s2s-hint">Appunti e screenshot partecipano all’analisi finale. Durante la live non vengono letti al modello.</p></aside>}
@@ -277,6 +286,30 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
     <input ref={imageInput} type="file" className="s2s-file-input" aria-label="Screenshot S2S" accept="image/png,image/jpeg" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void addImage(file) }} />
     <input ref={audioInput} type="file" className="s2s-file-input" aria-label="Audio per turno S2S" accept=".wav,.mp3,.m4a,.ogg,.flac" multiple onChange={e => { void uploadAudio(e.target.files); e.target.value = '' }} />
   </section>
+}
+
+const READER_SIZE_KEY = 'neb-s2s-rationale-size'
+/** Large-type reading view of the rationale, for transcribing it by hand; edits stay in the main field. */
+function RationaleReader({ text, onCopy, onClose }: { text: string; onCopy(): void; onClose(): void }): React.JSX.Element {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [size, setSize] = useState(() => { try { return Number(localStorage.getItem(READER_SIZE_KEY)) || 20 } catch { return 20 } })
+  useEffect(() => { const element = dialog.current; element?.showModal(); return () => { if (element?.open) element.close() } }, [])
+  useEffect(() => { try { localStorage.setItem(READER_SIZE_KEY, String(size)) } catch { /* only a reading preference */ } }, [size])
+  // Paragraphs open with the playbook heading ("Utility — Model A preferred:"), shown in bold to keep the place.
+  const paragraphs = text.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean)
+  return <dialog ref={dialog} className="s2s-reader" aria-labelledby="s2s-reader-title" onCancel={e => { e.preventDefault(); onClose() }}>
+    <header><h2 id="s2s-reader-title">Rationale</h2><div className="s2s-reader-tools">
+      <button className="secondary-button" aria-label="Riduci il testo" disabled={size <= 14} onClick={() => setSize(s => Math.max(14, s - 2))}>A−</button>
+      <span aria-live="polite">{size} px</span>
+      <button className="secondary-button" aria-label="Ingrandisci il testo" disabled={size >= 34} onClick={() => setSize(s => Math.min(34, s + 2))}>A+</button>
+      <button className="secondary-button" onClick={onCopy}><Clipboard size={15} />Copia</button>
+      <button className="icon-button" aria-label="Chiudi la lettura" onClick={onClose}><X size={18} /></button>
+    </div></header>
+    <div className="s2s-reader-text" style={{ fontSize: size }} tabIndex={0}>{paragraphs.length ? paragraphs.map((p, i) => {
+      const heading = /^([^:\n]{3,120}?\s[—–-]\s[^:\n]{1,80}):\s*/.exec(p)
+      return <p key={i}>{heading ? <><strong>{heading[1]}:</strong>{'\n'}{p.slice(heading[0].length)}</> : p}</p>
+    }) : <p>La rationale è vuota.</p>}</div>
+  </dialog>
 }
 
 function ImageList({ images, remove }: { images: LiveImageData[]; remove(i: number): void }): React.JSX.Element {

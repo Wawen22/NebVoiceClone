@@ -535,6 +535,21 @@ it('tells Qwen the other speaker was cut off by Rispondi ora', async () => {
   expect(() => parseLiveTurnRequest({ requestId: 'o', opening: true, interrupting: true, profile: request.profile, background: '', persona: '', history: [] })).toThrow('Interruzione')
 })
 
+it('transcribes a piece of a reply without answering, and answers the rest with what was already heard', async () => {
+  const payloads: Payload[] = []
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    payloads.push(JSON.parse(String(init.body)))
+    return payloads.length === 1 ? new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ transcript: 'Prima parte.' }) } }], usage: { cost: 0.001 } })) : reply(decision)
+  })
+  expect(await generateLiveTurn({ ...request, transcribeOnly: true }, { apiKey: 'test' })).toMatchObject({ action: 'wait', transcript: 'Prima parte.', text: '', costUsd: 0.001 })
+  expect(payloads[0].response_format.json_schema).toMatchObject({ name: 'neb_live_transcript' })
+  await generateLiveTurn({ ...request, heardBefore: 'Prima parte.', history: [{ role: 'neb', text: 'Ok, allora partiamo dal soggiorno.' }, { role: 'neb', text: 'Ok, per la cucina ho capito.' }] }, { apiKey: 'test' })
+  const context = JSON.parse((payloads[1].messages[1].content as unknown as { text: string }[])[0].text)
+  expect(context).toMatchObject({ heardBefore: 'Prima parte.', usedOpenings: ['Ok, allora partiamo dal', 'Ok, per la cucina'] })
+  expect(payloads[1].messages[0].content).toContain('usedOpenings')
+  expect(() => parseLiveTurnRequest({ ...request, audioPcm: undefined, transcript: 'Ciao', transcribeOnly: true })).toThrow('Trascrizione')
+})
+
 it('steers Model B along the trajectory NEB set with Model A', async () => {
   let payload!: Payload
   vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { payload = JSON.parse(String(init.body)); return reply(decision) })

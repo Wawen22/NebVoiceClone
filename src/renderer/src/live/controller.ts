@@ -9,26 +9,34 @@ export type LivePhase = 'idle' | 'listening' | 'thinking' | 'ready' | 'preparing
 /** interruptMs: how long the other side must speak over NEB before NEB yields the turn. */
 export interface LiveOptions { silenceMs: number; responseTimeoutMs: number; maxDurationMs: number; maxTurns: number; maxCostUsd: number; interruptMs: number }
 export const DEFAULT_LIVE_OPTIONS: LiveOptions = { silenceMs: 1500, interruptMs: 1200, responseTimeoutMs: 60000, maxDurationMs: DEFAULT_LIVE_LIMITS.durationMinutes * 60000, maxTurns: DEFAULT_LIVE_LIMITS.maxTurns, maxCostUsd: DEFAULT_LIVE_LIMITS.maxCostUsd }
-export interface LiveUtterance extends LiveHistoryItem { id: string; atMs: number }
+/** endMs: when NEB's voice finished playing this line, on the same clock as atMs. */
+export interface LiveUtterance extends LiveHistoryItem { id: string; atMs: number; endMs?: number }
 export interface LiveLog { atMs: number; kind: string; text: string; costUsd?: number | null; qwenMs?: number; qwenSteps?: LiveDecision['qwenSteps']; durationMs?: number; providerId?: SpeechTimingMetadata['providerId']; modelId?: string; ttsEstimatedCostUsd?: number | null; responseId?: string; turnNumber?: number; breakdown?: TimingBreakdown | null }
 export type LiveTimingRecorder = (kind: 'voice-first-chunk' | 'voice-generation', durationMs: number, metadata?: SpeechTimingMetadata) => void
 export interface LiveSnapshot {
   phase: LivePhase; message: string; turns: number; costUsd: number; costKnown: boolean; level: number; nextText: string
   history: LiveUtterance[]; log: LiveLog[]; startedAt: number
+  /** When the session last stopped being active (pause, end), so a pause before Termina is not conversation time. */
+  stoppedAt: number | null
   materials: LiveMaterial[]
 }
+export function liveElapsedMs(snapshot: Pick<LiveSnapshot, 'startedAt' | 'stoppedAt'>, now: number): number { return Math.max(0, (snapshot.stoppedAt ?? now) - snapshot.startedAt) }
+// Long replies are transcribed in pieces while they last, so the end of the turn leaves only the tail.
+const CHUNK_BYTES = 12 * 32000
 interface Dependencies {
   now(): number
   decide(request: LiveTurnRequest, signal: AbortSignal, onText: (event: LiveTextEvent) => void): Promise<LiveDecision>
   speak(text: string, signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder): Promise<void>
   /** Speaks a reply while it is still being written; without it NEB waits for the complete decision. */
   speakSegments?(segments: AsyncIterable<string>, signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder): Promise<void>
+  /** Transcription beside the live turn (never cancelling it); without it long replies are sent whole. */
+  transcribe?(request: LiveTurnRequest, signal: AbortSignal): Promise<LiveDecision>
   changed(snapshot: LiveSnapshot): void
 }
 
 /** Owns free turn-taking; browser capture and synthesis are injected. */
 export class LiveController {
-  snapshot: LiveSnapshot = { phase: 'idle', message: 'Pronto per una conversazione libera.', turns: 0, costUsd: 0, costKnown: true, level: 0, nextText: '', history: [], log: [], startedAt: 0, materials: [] }
+  snapshot: LiveSnapshot = { phase: 'idle', message: 'Pronto per una conversazione libera.', turns: 0, costUsd: 0, costKnown: true, level: 0, nextText: '', history: [], log: [], startedAt: 0, stoppedAt: null, materials: [] }
   private config!: LiveConfig
   private options = DEFAULT_LIVE_OPTIONS
   private session = 0
@@ -61,13 +69,19 @@ export class LiveController {
   private decisionTiming: { startedAt: number; completedAt: number } | null = null
   /** The user took the floor (typed line or Rispondi ora): the other side talking over NEB must not take it back. */
   private floorTaken = false
+  private chunks: Promise<string | null>[] = []
+  private chunkedBytes = 0
+  private voicedSinceChunk = 0
+  private transcriptions = 0
+  /** Ending after the other side's current reply, which is then transcribed into the record. */
+  private closing: { promise: Promise<void>; resolve(): void; limit: string | null; since: number; transcribing: boolean } | null = null
 
   constructor(private readonly dependencies: Dependencies) {}
   get active(): boolean { return ['listening', 'thinking', 'ready', 'preparing-voice', 'speaking'].includes(this.snapshot.phase) }
   get locked(): boolean { return this.active || this.snapshot.phase === 'paused' }
   get limits(): LiveLimits { return { durationMinutes: this.options.maxDurationMs / 60000, maxTurns: this.options.maxTurns, maxCostUsd: this.options.maxCostUsd } }
   // Available while the other side is still talking: answering then cuts them off where they are.
-  get canRespond(): boolean { return this.snapshot.phase === 'listening' ? this.voiceVersion > 0 && this.bytes > 0 || this.snapshot.materials.length > 0 : ['thinking', 'ready', 'preparing-voice'].includes(this.snapshot.phase) && !this.floorTaken }
+  get canRespond(): boolean { return this.closing ? false : this.snapshot.phase === 'listening' ? this.voiceVersion > 0 && this.bytes > 0 || this.snapshot.materials.length > 0 : ['thinking', 'ready', 'preparing-voice'].includes(this.snapshot.phase) && !this.floorTaken }
   recordTiming(kind: 'avatar-connect' | 'voice-first-chunk' | 'voice-generation', durationMs: number, metadata?: SpeechTimingMetadata, responseId?: string): void {
     if (!this.active || !Number.isFinite(durationMs) || durationMs < 0) return
     this.log(kind, kind === 'avatar-connect' ? 'Avatar collegato prima della conversazione.' : kind === 'voice-generation' ? 'Generazione vocale completata.' : 'Primo blocco audio generato ricevuto.', { durationMs: Math.round(durationMs), ...(responseId ? { responseId } : {}), ...(metadata ? {providerId:metadata.providerId,modelId:metadata.modelId,...(metadata.ttsEstimatedCostUsd !== undefined ? {ttsEstimatedCostUsd:metadata.ttsEstimatedCostUsd} : {})} : {}) }); this.publish()
@@ -95,7 +109,7 @@ export class LiveController {
    */
   sayNow(value: string): void {
     const typed = value.trim()
-    if (!this.active || !typed || typed.length > 4000) return
+    if (!this.active || this.closing || !typed || typed.length > 4000) return
     const language = this.profile.language
     const text = language === 'en' || language === 'ar' ? typed : agreeFirstPerson(typed, this.config.speaker?.gender)
     const heard = this.voiceVersion > 0 && this.bytes > 0 ? this.pendingAudio() : null
@@ -135,16 +149,84 @@ export class LiveController {
     }
   }
 
-  private pendingAudio(): Uint8Array {
+  /** The buffered audio from byte `from` on, without the end-of-turn silence beyond a short tail. */
+  private pendingAudio(from = 0): Uint8Array {
     const silentFrames = Math.max(0, this.trailingFrames - 3)
-    const pcm = new Uint8Array(Math.max(0, this.bytes - silentFrames * 3200))
-    let offset = 0
+    const pcm = new Uint8Array(Math.max(0, this.bytes - silentFrames * 3200 - from))
+    let skipped = 0, offset = 0
     for (const frame of this.frames) {
       if (offset >= pcm.length) break
-      pcm.set(frame.subarray(0, pcm.length - offset), offset); offset += frame.length
+      if (skipped + frame.length <= from) { skipped += frame.length; continue }
+      const part = frame.subarray(Math.max(0, from - skipped)); skipped += frame.length
+      pcm.set(part.subarray(0, pcm.length - offset), offset); offset += part.length
     }
     return pcm
   }
+
+  private transcriptionRequest(pcm: Uint8Array, tag: string): LiveTurnRequest {
+    return { requestId: `live-${this.session}-${tag}-${++this.transcriptions}`, profile: { ...this.profile }, background: this.config.background, persona: this.config.persona, history: [], audioPcm: pcm, transcribeOnly: true }
+  }
+  private transcribeAudio(request: LiveTurnRequest): Promise<LiveDecision> {
+    const signal = new AbortController().signal
+    return this.dependencies.transcribe ? this.dependencies.transcribe(request, signal) : this.dependencies.decide(request, signal, () => undefined)
+  }
+  private addCost(result: LiveDecision): void {
+    if (typeof result.costUsd === 'number' && Number.isFinite(result.costUsd) && result.costUsd >= 0) this.snapshot.costUsd += result.costUsd
+  }
+  /** Sends what the other side said up to this pause, so the end of a long reply leaves only the tail. */
+  private transcribeChunk(): void {
+    const pcm = this.pendingAudio(this.chunkedBytes), session = this.session
+    this.chunkedBytes = this.bytes; this.voicedSinceChunk = 0
+    this.chunks.push(this.transcribeAudio(this.transcriptionRequest(pcm, 'chunk')).then((result) => {
+      if (session === this.session) this.addCost(result)
+      return result.retryable ? null : result.transcript.trim()
+    }, () => null))
+  }
+
+  /** Ends after the other side's current reply and transcribes it, so the record keeps the last turn. */
+  finishAfterReply(): Promise<void> { return this.beginClosing(null) }
+  private beginClosing(limit: string | null): Promise<void> {
+    if (this.closing) return this.closing.promise
+    if (!this.active || this.snapshot.phase === 'speaking' || !(this.voiceVersion > 0 && this.bytes > 0)) return Promise.resolve()
+    let resolve!: () => void
+    const promise = new Promise<void>((done) => { resolve = done })
+    this.cancel()
+    this.closing = { promise, resolve, limit, since: this.dependencies.now(), transcribing: false }
+    this.log('closing', limit ? 'Limite di durata: attendo la fine della risposta del modello.' : 'Chiusura richiesta: attendo la fine della risposta del modello.')
+    this.phase('listening', limit ? `${limit} Attendo la fine della risposta del modello e la trascrivo.` : 'Chiusura: attendo che il modello finisca e trascrivo la sua ultima risposta.')
+    return promise
+  }
+  private tickClosing(now: number): void {
+    const closing = this.closing!
+    if (closing.transcribing) return
+    const silent = this.audioMs - this.lastVoiceMs >= this.options.silenceMs
+    // Waits for the reply to end, but never for longer than a reply could reasonably last.
+    if (!silent && now - closing.since < 90000 && now - this.lastPacketAt < 5000) return
+    closing.transcribing = true
+    const pcm = this.pendingAudio(), shownId = this.remoteTurnId, session = this.session
+    void this.transcribeAudio(this.transcriptionRequest(pcm, 'final')).then((result) => {
+      if (session !== this.session) return
+      this.addCost(result)
+      const heard = result.transcript.trim()
+      if (!heard) return
+      // A reply still going after the wait was cut by the end of the session.
+      const cut = silent ? {} : { partial: true }
+      const id = shownId && this.snapshot.history.some((item) => item.id === shownId) ? shownId : this.addHistory('interlocutor', heard).id
+      this.snapshot.history = this.snapshot.history.map((item) => item.id === id ? { ...item, text: heard, ...cut } : item)
+      this.publish()
+    }, (error: unknown) => { if (session === this.session) this.log('closing', `Trascrizione dell’ultima risposta non riuscita: ${error instanceof Error ? error.message : 'errore'}`) })
+      .finally(() => { if (this.closing === closing) this.endClosing() })
+  }
+  private endClosing(): void {
+    const closing = this.closing
+    if (!closing) return
+    this.closing = null
+    this.resetAudio()
+    if (closing.limit) this.pause(closing.limit)
+    else { this.log('closing', 'Ultima risposta del modello trascritta.'); this.phase('completed', 'Conversazione chiusa: ultima risposta del modello trascritta.') }
+    closing.resolve()
+  }
+  private settleClosing(): void { const closing = this.closing; this.closing = null; closing?.resolve() }
 
   addMaterial(value: LiveMaterial): void { this.setMaterials([...this.snapshot.materials, value]) }
   removeMaterial(id: string): void { this.setMaterials(this.snapshot.materials.filter((item) => item.id !== id)) }
@@ -171,7 +253,8 @@ export class LiveController {
     this.options = next
     this.cancel(); this.session++
     const now = this.dependencies.now()
-    this.snapshot = { phase: 'idle', message: '', turns: 0, costUsd: 0, costKnown: true, level: 0, nextText: '', history: [], log: [], startedAt: now, materials: this.snapshot.materials }
+    this.settleClosing()
+    this.snapshot = { phase: 'idle', message: '', turns: 0, costUsd: 0, costKnown: true, level: 0, nextText: '', history: [], log: [], startedAt: now, stoppedAt: null, materials: this.snapshot.materials }
     this.lastPacketAt = now
     this.resetAudio()
     this.log('session', `Conversazione avviata · ${this.profile.name}.`)
@@ -195,6 +278,7 @@ export class LiveController {
       this.voiceFrames++
       this.lastVoiceMs = this.audioMs
       this.lastSpeechAt = this.dependencies.now()
+      this.voicedSinceChunk++
       if (!this.frames.length) { this.frames = this.preRoll.map((frame) => Uint8Array.from(frame)); this.bytes = this.frames.reduce((n, frame) => n + frame.length, 0) }
       if (this.voiceFrames >= 2) {
         this.waitingAt = null; this.waitRechecked = false
@@ -216,6 +300,8 @@ export class LiveController {
         if (!voiced) this.trailingFrames++
       }
     }
+    // A pause of 0.3 s inside a long reply is a clean place to cut.
+    if (this.dependencies.transcribe && !this.closing && this.snapshot.phase === 'listening' && this.trailingFrames === 3 && this.bytes - this.chunkedBytes >= CHUNK_BYTES) this.transcribeChunk()
     if (this.snapshot.phase === 'speaking' && this.voiceFrames && this.audioMs - this.lastVoiceMs >= 400) this.resetAudio()
     this.preRoll.push(Uint8Array.from(pcm)); if (this.preRoll.length > 3) this.preRoll.shift()
     if (this.dependencies.now() - this.lastPublishAt >= 500) this.publish()
@@ -224,6 +310,7 @@ export class LiveController {
   tick(): void {
     if (!this.active) return
     const now = this.dependencies.now()
+    if (this.closing) { this.tickClosing(now); return }
     if (!this.withinLimits()) return
     if (now - this.lastPacketAt > 5000) { this.pause('Flusso audio assente da 5 secondi: riavvia l’ascolto della scheda.', true); return }
     // A short delivery gap is neither a disconnect nor observed end-of-turn silence.
@@ -247,6 +334,7 @@ export class LiveController {
 
   pause(message = 'Conversazione in pausa. Puoi prendere la parola.', retainAudio = false): void {
     if (!this.locked) return
+    this.settleClosing()
     this.retryableAudio = retainAudio && this.bytes > 0 && this.voiceVersion > 0
     this.cancel(); this.log('pause', message); this.phase('paused', message)
   }
@@ -265,22 +353,26 @@ export class LiveController {
     this.publish()
   }
   stop(): void {
-    this.cancel(); this.resetAudio()
+    this.settleClosing(); this.cancel(); this.resetAudio()
     if (this.snapshot.phase !== 'idle') { this.log('stop', 'Conversazione fermata.'); this.phase('stopped', 'NEB Live fermato.') }
   }
   reset(): void {
-    this.cancel(); this.session++; this.resetAudio()
-    this.snapshot = { phase: 'idle', message: 'Nuova conversazione pronta.', turns: 0, costUsd: 0, costKnown: true, level: 0, nextText: '', history: [], log: [], startedAt: 0, materials: [] }
+    this.settleClosing(); this.cancel(); this.session++; this.resetAudio()
+    this.snapshot = { phase: 'idle', message: 'Nuova conversazione pronta.', turns: 0, costUsd: 0, costKnown: true, level: 0, nextText: '', history: [], log: [], startedAt: 0, stoppedAt: null, materials: [] }
     this.publish()
   }
 
   private get profile() { return this.config.profiles.find((profile) => profile.id === this.config.selectedProfileId)! }
   private withinLimits(): boolean {
+    if (this.closing) return false
+    const overTime = this.dependencies.now() - this.snapshot.startedAt >= this.options.maxDurationMs && this.snapshot.phase !== 'speaking'
     const reason = this.snapshot.costUsd >= this.options.maxCostUsd ? 'Limite di costo OpenRouter raggiunto. Aumentalo in Configura → Dettagli, salva e riprendi.'
       : this.snapshot.turns >= this.options.maxTurns && this.snapshot.phase !== 'speaking' ? 'Limite di interventi NEB raggiunto. Aumentalo in Configura → Dettagli, salva e riprendi.'
       // Like the turn limit, the time limit lets a reply already playing finish instead of cutting it.
-      : this.dependencies.now() - this.snapshot.startedAt >= this.options.maxDurationMs && this.snapshot.phase !== 'speaking' ? (this.config.s2s ? `Durata massima dello scenario raggiunta (${Math.round(this.options.maxDurationMs / 60000)} min): termina il modello.` : 'Limite di durata raggiunto. Aumentalo in Configura → Dettagli, salva e riprendi.') : ''
+      : overTime ? (this.config.s2s ? `Durata massima dello scenario raggiunta (${Math.round(this.options.maxDurationMs / 60000)} min): termina il modello.` : 'Limite di durata raggiunto. Aumentalo in Configura → Dettagli, salva e riprendi.') : ''
     if (!reason) return true
+    // The model's last reply belongs to a guided run's record: let it finish, then transcribe it.
+    if (overTime && this.config.s2s && this.voiceVersion > 0 && this.bytes > 0) { void this.beginClosing(reason); return false }
     this.pause(reason); return false
   }
 
@@ -289,8 +381,10 @@ export class LiveController {
     this.decisionTiming = null
     const token = ++this.serial, session = this.session
     const operation = new AbortController(); this.operation = operation
+    // Pieces already transcribed while the other side spoke leave only the tail to send.
+    const chunks = opening || visualOnly ? [] : this.chunks.slice(), tailVoiced = this.voicedSinceChunk
     // End-of-turn silence is useful locally, but only a short tail is needed by Qwen.
-    const pcm = this.pendingAudio()
+    let pcm = this.pendingAudio(chunks.length ? this.chunkedBytes : 0)
     this.analyzedVersion = this.voiceVersion
     this.waitingAt = null
     if (endOfTurn) this.waitRechecked = true
@@ -299,10 +393,12 @@ export class LiveController {
     this.log('reasoning-start', `Richiesta Qwen · ${(pcm.length / 32000).toFixed(1)} s di audio.`)
     const turn: { stream: LiveSegmentQueue | null; transcriptShown: boolean } = { stream: null, transcriptShown: false }
     const current = () => session === this.session && token === this.serial && !operation.signal.aborted && this.active
+    let heardBefore = '', textOnly = false
+    const heard = (tail: string): string => textOnly || !heardBefore ? tail.trim() : `${heardBefore} ${tail}`.trim()
     const onText = (event: LiveTextEvent): void => {
       if (!current()) return
       if ('transcript' in event) {
-        if (event.transcript.trim() && !opening && !visualOnly) { this.showTranscript(event.transcript.trim(), interrupting); turn.transcriptShown = true; this.publish() }
+        if (event.transcript.trim() && !opening && !visualOnly) { this.showTranscript(heard(event.transcript), interrupting); turn.transcriptShown = true; this.publish() }
         return
       }
       if (turn.stream) { turn.stream.push(event.segment); this.updatePlaying(turn.stream.text); return }
@@ -315,10 +411,21 @@ export class LiveController {
       void this.voice({ stream }, token, operation, !opening && !visualOnly)
     }
     try {
+      if (chunks.length) {
+        const texts = await Promise.all(chunks)
+        if (!current()) return
+        if (texts.some((text) => text === null)) { pcm = this.pendingAudio(); this.log('transcription', 'Trascrizione a pezzi non riuscita: invio l’intervento completo.') }
+        else {
+          heardBefore = texts.filter(Boolean).join(' ')
+          // Under half a second of speech after the last piece: the words are already all known.
+          textOnly = Boolean(heardBefore) && tailVoiced < 5
+        }
+      }
+      const source = opening ? { opening: true } : visualOnly ? { visualOnly: true } : textOnly ? { transcript: heardBefore } : { audioPcm: pcm, ...(heardBefore ? { heardBefore } : {}) }
       const result = await this.dependencies.decide({ requestId: `live-${session}-${token}`, profile: { ...this.profile }, background: this.config.background, persona: this.config.persona,
         ...(this.config.speaker ? { speaker: { ...this.config.speaker } } : {}),
         ...(this.config.s2s ? { s2s: { ...this.config.s2s, elapsedSeconds: Math.max(0, (this.dependencies.now() - this.snapshot.startedAt) / 1000), userTurns: this.snapshot.history.filter(item => item.role === 'neb').length } } : {}),
-        history: this.snapshot.history.filter((item) => visualOnly || item.id !== this.remoteTurnId).slice(-60).map(({ role, text, partial }) => ({ role, text, ...(partial ? { partial: true } : {}) })), ...(opening ? { opening: true } : visualOnly ? { visualOnly: true } : { audioPcm: pcm }), ...(endOfTurn ? { endOfTurn: true } : {}), ...(interrupting ? { interrupting: true } : {}), ...(this.snapshot.materials.length ? { materials: [...this.snapshot.materials] } : {}) }, operation.signal, onText)
+        history: this.snapshot.history.filter((item) => visualOnly || item.id !== this.remoteTurnId).slice(-60).map(({ role, text, partial }) => ({ role, text, ...(partial ? { partial: true } : {}) })), ...source, ...(endOfTurn ? { endOfTurn: true } : {}), ...(interrupting ? { interrupting: true } : {}), ...(this.snapshot.materials.length ? { materials: [...this.snapshot.materials] } : {}) }, operation.signal, onText)
       if (session !== this.session) return
       if (result.costUsd === null || !Number.isFinite(result.costUsd) || result.costUsd < 0) {
         if (this.snapshot.costKnown) this.log('accounting', 'Costo OpenRouter parziale: alcuni importi non sono disponibili. Il budget controlla soltanto i costi ricevuti.')
@@ -333,14 +440,14 @@ export class LiveController {
       if (turn.stream) {
         // The voice already owns this operation and returns to listening once the queue drains.
         const queue = turn.stream
-        if (!turn.transcriptShown && result.transcript.trim()) this.insertTranscriptBeforePlaying(result.transcript.trim(), interrupting)
+        if (!turn.transcriptShown && heard(result.transcript)) this.insertTranscriptBeforePlaying(heard(result.transcript), interrupting)
         if (result.action === 'speak') queue.finish(result.text)
         else queue.close()
         this.updatePlaying(queue.text); this.publish()
         return
       }
       this.operation = null
-      if (result.transcript.trim()) this.showTranscript(result.transcript, interrupting)
+      if (heard(result.transcript)) this.showTranscript(heard(result.transcript), interrupting)
       if (!this.withinLimits()) return
       if (result.action === 'pause') { this.pause(result.reason, true); return }
       if (result.action === 'wait') {
@@ -349,7 +456,7 @@ export class LiveController {
           this.phase('listening', this.waitingAt !== null ? 'Qwen non ha completato la risposta · riprovo automaticamente dopo il silenzio.' : 'Qwen non ha completato la risposta · domanda conservata. Premi Rispondi ora o continua a parlare.')
           return
         }
-        if (result.transcript.trim()) this.waitingAt = this.dependencies.now()
+        if (heard(result.transcript)) this.waitingAt = this.dependencies.now()
         else this.resetAudio() // No speech was recognized: do not re-upload noise or laughter.
         this.phase('listening', endOfTurn ? 'Qwen attende ancora: puoi premere Rispondi ora o continuare la domanda.' : 'Intervento incompleto · ascolto; rivaluto se il silenzio continua.')
         return
@@ -357,7 +464,7 @@ export class LiveController {
       if (result.action === 'complete') {
         this.phase('completed', 'Conversazione conclusa.'); return
       }
-      if (result.action !== 'speak' || !result.text.trim() || !opening && !visualOnly && !result.transcript.trim()) { this.pause('Risposta Qwen non valida.'); return }
+      if (result.action !== 'speak' || !result.text.trim() || !opening && !visualOnly && !heard(result.transcript)) { this.pause('Risposta Qwen non valida.'); return }
       this.voiceRetries = 0
       this.decisionTiming = { startedAt, completedAt: this.dependencies.now() }
       this.proposal = result; this.proposalAt = this.dependencies.now(); this.snapshot.nextText = result.text
@@ -408,7 +515,7 @@ export class LiveController {
       if ('decision' in content) await this.dependencies.speak(content.decision.text, operation.signal, onStarted, timing)
       else await this.dependencies.speakSegments!(content.stream, operation.signal, onStarted, timing)
       if (token !== this.serial || operation.signal.aborted) return
-      this.updatePlaying(text())
+      this.updatePlaying(text()); this.markEnded()
       this.playing = null; this.stream = null; this.operation = null; this.proposal = null; this.snapshot.nextText = ''; this.floorTaken = false
       if (this.audioMs - this.lastVoiceMs > 300) this.resetAudio()
       this.phase('listening', 'Ascolto l’interlocutore.')
@@ -428,6 +535,10 @@ export class LiveController {
     this.pause(message, true)
   }
 
+  private markEnded(): void {
+    const playing = this.playing, endMs = Math.max(0, this.dependencies.now() - this.snapshot.startedAt)
+    if (playing) this.snapshot.history = this.snapshot.history.map((item) => item.id === playing.id ? { ...item, endMs } : item)
+  }
   private updatePlaying(text: string): void {
     const playing = this.playing
     if (!playing || !text) return
@@ -485,11 +596,14 @@ export class LiveController {
   private cancel(): void {
     this.serial++; this.operation?.abort(); this.operation = null
     this.stream?.close(); this.stream = null
-    if (this.playing) { this.snapshot.history = this.snapshot.history.map((item) => item.id === this.playing?.id ? { ...item, partial: true } : item); this.log('partial', 'Intervento NEB interrotto; testo pronunciato solo in parte.'); this.playing = null }
+    if (this.playing) { this.markEnded(); this.snapshot.history = this.snapshot.history.map((item) => item.id === this.playing?.id ? { ...item, partial: true } : item); this.log('partial', 'Intervento NEB interrotto; testo pronunciato solo in parte.'); this.playing = null }
     this.proposal = null; this.snapshot.nextText = ''; this.floorTaken = false
   }
-  private resetAudio(): void { this.remoteTurnId = null; this.frames = []; this.bytes = 0; this.preRoll = []; this.audioMs = 0; this.voiceFrames = 0; this.lastVoiceMs = -Infinity; this.lastSpeechAt = null; this.voiceVersion = 0; this.analyzedVersion = 0; this.trailingFrames = 0; this.waitingAt = null; this.waitRechecked = false; this.retryableAudio = false }
-  private phase(phase: LivePhase, message: string): void { this.snapshot.phase = phase; this.snapshot.message = message; this.phaseAt = this.dependencies.now(); this.publish() }
+  private resetAudio(): void { this.chunks = []; this.chunkedBytes = 0; this.voicedSinceChunk = 0; this.remoteTurnId = null; this.frames = []; this.bytes = 0; this.preRoll = []; this.audioMs = 0; this.voiceFrames = 0; this.lastVoiceMs = -Infinity; this.lastSpeechAt = null; this.voiceVersion = 0; this.analyzedVersion = 0; this.trailingFrames = 0; this.waitingAt = null; this.waitRechecked = false; this.retryableAudio = false }
+  private phase(phase: LivePhase, message: string): void {
+    if (phase === 'paused' || phase === 'stopped' || phase === 'completed') this.snapshot.stoppedAt ??= this.dependencies.now()
+    else if (phase !== 'idle') this.snapshot.stoppedAt = null
+    this.snapshot.phase = phase; this.snapshot.message = message; this.phaseAt = this.dependencies.now(); this.publish() }
   private log(kind: string, text: string, details: Partial<LiveLog> = {}): void { this.snapshot.log = [...this.snapshot.log, { atMs: Math.max(0, this.dependencies.now() - this.snapshot.startedAt), kind, text, ...details }].slice(-500) }
   private publish(): void { this.lastPublishAt = this.dependencies.now(); this.dependencies.changed({ ...this.snapshot }) }
 }

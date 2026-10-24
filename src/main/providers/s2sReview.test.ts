@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { guardReviewEvidence, reviewConsistencyIssues, runS2SReview, S2S_AI_AUTHORIZATION } from './s2sReview'
+import { guardReviewEvidence, replyTimings, reviewConsistencyIssues, runS2SReview, S2S_AI_AUTHORIZATION } from './s2sReview'
 import { newReviewSession, type ReviewReport } from '../../shared/s2sReview'
 import { generateLiveTurn } from './live'
 import { DEFAULT_LIVE_CONFIG } from '../../shared/live'
@@ -148,4 +148,15 @@ it('finds no consistency issue when the rationale matches every vote', () => {
   const matching = { ...report(), dimensions: report().dimensions.map(d => ({ ...d, choice: d.name === 'Overall' || d.name.startsWith('Naturalness') ? 'Model A' : d.name === 'Conversational Dynamics' ? 'Tie' : 'Both good' })), clusters: [], taskSuccess: { A: 'Pass', B: 'Fail', reasonA: '', reasonB: '' },
     rationale: 'Overall Preference — Model A preferred: x. Naturalness / Engagement / Aesthetics — Model A preferred: x. Utility — Both good: x. Audio Quality — Both good: x. Conversational Dynamics — Tie: x. Task Success — Model B, Fail: x.' }
   expect(reviewConsistencyIssues(matching)).toEqual([])
+})
+
+it('measures from the capture when the model answered NEB and how much it spoke over NEB', () => {
+  // 2 s of silence, then 1 s of model speech, at 16 kHz mono.
+  const pcm = Buffer.alloc(30 * 3200)
+  for (let i = 20 * 3200; i < pcm.length; i += 2) pcm.writeInt16LE(3000, i)
+  const data = Buffer.concat([Buffer.alloc(44), pcm]).toString('base64')
+  const timings = replyTimings({ audio: [{ id: 'a', name: 'Cattura', format: 'wav', data, source: 'live', turn: null, startMs: 0 }], history: [
+    { id: '1', role: 'neb', text: 'Ciao', atMs: 0, endMs: 1500 }, { id: '2', role: 'interlocutor', text: 'Risposta', atMs: 3000 },
+    { id: '3', role: 'neb', text: 'Aspetta', atMs: 2500, endMs: 2800 }, { id: '4', role: 'neb', text: 'Senza orario', atMs: 3500 }] })
+  expect(timings).toEqual([{ turn: 1, modelStartsAfterS: 0.5, modelSpeechDuringNebS: 0 }, { turn: 3, modelStartsAfterS: 0, modelSpeechDuringNebS: 0.3 }])
 })

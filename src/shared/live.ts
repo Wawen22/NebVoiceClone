@@ -44,6 +44,10 @@ export interface LiveTurnRequest {
   manualText?: string
   /** Rispondi ora while the other side was mid-sentence: the audio stops where they were cut off. */
   interrupting?: boolean
+  /** Only transcribe audioPcm (a piece of a long reply, or the last one): no NEB reply. */
+  transcribeOnly?: boolean
+  /** The part of the same reply already transcribed in pieces, before audioPcm. */
+  heardBefore?: string
 }
 export interface LiveQwenStep { kind: 'decision' | 'transcription' | 'repair'; durationMs: number; costLookupMs: number; completionTokens?: number }
 export interface LiveDecision { action: 'speak' | 'wait' | 'pause' | 'complete'; transcript: string; text: string; reason: string; costUsd: number | null; qwenMs: number; knownCostUsd?: number; repairAttempted?: boolean; retryable?: boolean; validationIssue?: string; qwenSteps?: LiveQwenStep[] }
@@ -54,6 +58,8 @@ export interface LiveApi {
   saveLiveConfig(config: LiveConfig): Promise<LiveConfig>
   generateLiveTurn(request: LiveTurnRequest, onText?: (event: LiveTextEvent) => void): Promise<LiveDecision>
   cancelLiveTurn(requestId?: string): Promise<void>
+  /** Transcription that runs beside the live turn, so neither cancels the other. */
+  transcribeLiveAudio(request: LiveTurnRequest): Promise<LiveDecision>
   getLiveCaptureSources(): Promise<LiveCaptureSource[]>
   captureLiveSource(sourceId: string): Promise<LiveImageData>
   readLiveClipboardImage(): Promise<LiveImageData>
@@ -125,6 +131,8 @@ export function parseLiveTurnRequest(value: unknown): LiveTurnRequest {
   if (v.endOfTurn !== undefined && typeof v.endOfTurn !== 'boolean') throw new Error('Fine turno NEB Live non valida.')
   if (v.visualOnly !== undefined && typeof v.visualOnly !== 'boolean') throw new Error('Analisi allegati NEB Live non valida.')
   if (v.interrupting !== undefined && (typeof v.interrupting !== 'boolean' || v.opening || v.visualOnly)) throw new Error('Interruzione NEB Live non valida.')
+  if (v.transcribeOnly !== undefined && (v.transcribeOnly !== true || !(v.audioPcm instanceof Uint8Array) || v.transcript !== undefined || v.opening || v.visualOnly || v.manualText !== undefined || v.interrupting)) throw new Error('Trascrizione NEB Live non valida.')
+  if (v.heardBefore !== undefined && (typeof v.heardBefore !== 'string' || !v.heardBefore.trim() || v.heardBefore.length > 16000 || !(v.audioPcm instanceof Uint8Array) || v.transcribeOnly || v.manualText !== undefined)) throw new Error('Trascrizione parziale NEB Live non valida.')
   if (v.manualText !== undefined && (typeof v.manualText !== 'string' || !v.manualText.trim() || v.manualText.length > 4000 || !(v.audioPcm instanceof Uint8Array) || v.transcript !== undefined || v.opening || v.visualOnly)) throw new Error('Battuta manuale NEB Live non valida.')
   const materials = parseLiveMaterials(v.materials)
   const audio = v.audioPcm instanceof Uint8Array && v.audioPcm.length > 0 && v.audioPcm.length % 2 === 0 && v.audioPcm.length <= MAX_LIVE_AUDIO_BYTES
@@ -137,7 +145,7 @@ export function parseLiveTurnRequest(value: unknown): LiveTurnRequest {
     return { role: h.role as LiveHistoryItem['role'], text: text(h.text, 16000, true), ...(h.partial !== undefined ? { partial: h.partial as boolean } : {}) }
   })
   return { requestId: text(v.requestId, 100, true), profile: parseLiveProfile(v.profile), background: text(v.background, 40000), persona: text(v.persona, 20000), history, ...(v.s2s === undefined ? {} : { s2s: parseGuidedTurn(v.s2s) }), ...(v.speaker === undefined ? {} : { speaker: parseLiveSpeaker(v.speaker) }),
-    ...(audio ? { audioPcm: new Uint8Array(v.audioPcm as Uint8Array) } : {}), ...(transcript ? { transcript: v.transcript as string } : {}), ...(v.opening === true ? { opening: true } : {}), ...(v.endOfTurn !== undefined ? { endOfTurn: v.endOfTurn as boolean } : {}), ...(materials.length ? { materials } : {}), ...(v.visualOnly === true ? { visualOnly: true } : {}), ...(typeof v.manualText === 'string' ? { manualText: v.manualText.trim() } : {}), ...(v.interrupting === true ? { interrupting: true } : {}) }
+    ...(audio ? { audioPcm: new Uint8Array(v.audioPcm as Uint8Array) } : {}), ...(transcript ? { transcript: v.transcript as string } : {}), ...(v.opening === true ? { opening: true } : {}), ...(v.endOfTurn !== undefined ? { endOfTurn: v.endOfTurn as boolean } : {}), ...(materials.length ? { materials } : {}), ...(v.visualOnly === true ? { visualOnly: true } : {}), ...(typeof v.manualText === 'string' ? { manualText: v.manualText.trim() } : {}), ...(v.interrupting === true ? { interrupting: true } : {}), ...(v.transcribeOnly === true ? { transcribeOnly: true } : {}), ...(typeof v.heardBefore === 'string' ? { heardBefore: v.heardBefore.trim() } : {}) }
 }
 
 export class LiveDecisionError extends Error {

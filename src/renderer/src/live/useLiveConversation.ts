@@ -47,6 +47,7 @@ export function useLiveConversation(args: Arguments) {
       try { return await window.neb.generateLiveTurn(request, onText) }
       finally { signal.removeEventListener('abort', abort) }
     },
+    transcribe: (request, signal) => { signal.throwIfAborted(); return window.neb.transcribeLiveAudio(request) },
     speak: (text, signal, onStarted, timing) => speakSegments([text], signal, onStarted, timing),
     speakSegments: (segments, signal, onStarted, timing) => speakSegments(segments, signal, onStarted, timing)
   }))
@@ -247,7 +248,7 @@ export function useLiveConversation(args: Arguments) {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   return { snapshot, audioStatus, receiving, error, starting, unavailableReason: args.unavailableReason, locked: controller.locked || starting, active: controller.active,
-    sessionLimits: controller.limits, getSnapshot: () => controller.snapshot, canRespond: controller.canRespond, isLocked: () => controller.locked || startup.current.pending, start, pause: () => { controller.pause(); latest.current.avatar?.disconnect() }, resume, respondNow, sayNow, stop, newConversation, applyLimits, exportLog,
+    sessionLimits: controller.limits, getSnapshot: () => controller.snapshot, canRespond: controller.canRespond, isLocked: () => controller.locked || startup.current.pending, start, pause: () => { controller.pause(); latest.current.avatar?.disconnect() }, resume, respondNow, sayNow, finishAfterReply: () => controller.finishAfterReply(), stop, newConversation, applyLimits, exportLog,
     captureSource: (id: string) => addImage(() => window.neb.captureLiveSource(id)), pasteImage: () => addImage(() => window.neb.readLiveClipboardImage()), importImage, addSnippet, removeMaterial: (id: string) => controller.removeMaterial(id) }
 }
 export type LiveConversation = ReturnType<typeof useLiveConversation>
