@@ -526,6 +526,15 @@ it('only transcribes the model before a typed line and returns the typed words',
   expect(() => parseLiveTurnRequest({ ...request, audioPcm: undefined, transcript: 'Ciao', manualText: 'Ok' })).toThrow('Battuta manuale')
 })
 
+it('tells Qwen the other speaker was cut off by Rispondi ora', async () => {
+  let payload!: Payload
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { payload = JSON.parse(String(init.body)); return reply(decision) })
+  await generateLiveTurn({ ...request, endOfTurn: true, interrupting: true }, { apiKey: 'test' })
+  expect(JSON.parse((payload.messages[1].content as { text: string }[])[0].text)).toMatchObject({ endOfTurn: true, interrupting: true })
+  expect(payload.messages[0].content).toContain('Con interrupting=true')
+  expect(() => parseLiveTurnRequest({ requestId: 'o', opening: true, interrupting: true, profile: request.profile, background: '', persona: '', history: [] })).toThrow('Interruzione')
+})
+
 it('steers Model B along the trajectory NEB set with Model A', async () => {
   let payload!: Payload
   vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { payload = JSON.parse(String(init.body)); return reply(decision) })

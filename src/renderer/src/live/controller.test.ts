@@ -559,6 +559,35 @@ describe('NEB Live free conversation', () => {
     expect(h.requests[0].speaker).toEqual({ vocalTags: true, gender: 'F' })
   })
 
+  it('answers at once while the other speaker is still talking, keeping the floor until done', async () => {
+    const h = setup(); h.controller.start(config, false); h.feed(10, true)
+    expect(h.controller.canRespond).toBe(true)
+    h.controller.respondNow()
+    expect(h.requests[0]).toMatchObject({ endOfTurn: true, interrupting: true })
+    h.feed(5, true)
+    expect(h.signals[0].aborted).toBe(false)
+    h.replies[0].resolve(decision()); await settle(); h.feed(1, true)
+    expect(h.plays).toHaveLength(1)
+    expect(h.plays[0].start()).toBe(true)
+    expect(h.controller.snapshot.history[0]).toMatchObject({ role: 'interlocutor', partial: true })
+    h.feed(30, true)
+    expect(h.controller.snapshot.phase).toBe('speaking'); expect(h.plays[0].signal.aborted).toBe(false)
+    h.plays[0].done.resolve(); await settle()
+    expect(h.controller.snapshot.phase).toBe('listening')
+  })
+
+  it('starts a reply already in preparation without waiting for silence', async () => {
+    const h = setup(); h.controller.start(config, false); h.feed(10, true); h.feed(15)
+    expect(h.controller.canRespond).toBe(true)
+    h.controller.respondNow()
+    expect(h.requests).toHaveLength(1); expect(h.controller.canRespond).toBe(false)
+    h.feed(5, true)
+    expect(h.signals[0].aborted).toBe(false)
+    h.replies[0].resolve(decision()); await settle(); h.feed(1, true)
+    expect(h.plays).toHaveLength(1)
+    expect(h.controller.snapshot.history[0].partial).toBeUndefined()
+  })
+
   it('drops a reply in preparation when the user types a line', async () => {
     const h = setup(); h.controller.start(config, false); h.feed(10, true); h.feed(15)
     expect(h.requests).toHaveLength(1)

@@ -128,7 +128,10 @@ JSON include il testo degli snippet e i metadati delle immagini, senza i loro by
   della domanda non ancora risposta: dopo la ripresa puoi premere **Rispondi ora**.
 - **Rispondi ora**, disponibile durante l'ascolto dopo una domanda acquisita o con allegati presenti,
   indica al modello che il turno è finito e rielabora quell'audio. Non legge una
-  risposta preimpostata e non forza il parlato mentre l'interlocutore continua.
+  risposta preimpostata. Funziona anche mentre l'interlocutore sta ancora parlando: NEB lo
+  interrompe dove è arrivato, risponde a quanto detto fin lì e non cede la parola finché non
+  ha finito; il turno interrotto resta segnato come parziale. Se una risposta è già in
+  preparazione, parte appena è pronta senza attendere il silenzio.
   Se la richiesta è ambigua, Qwen riceve istruzioni di chiedere un chiarimento.
 - **Prendi controllo** mette in pausa. Per parlare direttamente scegli il tuo
   microfono nel sito; prima di riprendere NEB ripristina CABLE Output.
