@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, Clipboard, Download, ImagePlus, LoaderCircle, Pause, Play, Plus, RotateCcw, Square, Trash2, Upload, X } from 'lucide-react'
+import { ArrowRight, Check, Clipboard, Download, ImagePlus, LoaderCircle, Pause, Play, Plus, RotateCcw, Send, Square, Trash2, Upload, X } from 'lucide-react'
 import { SpeakingIndicator } from './SpeakingIndicator'
 import { applyScenarioExtraction, estimatedTurns, newReviewSession, scenarioNumbersProblem, parseReviewSession, scenarioOverrides, targetMinutes, trajectoryReference, turnRange, type ReviewRequest, type ReviewResponse, type ReviewSession, type ReviewStage, type ScenarioField, type Subject } from '../../../shared/s2sReview'
 import type { LiveConfig } from '../../../shared/live'
@@ -27,6 +27,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
   const [audioOpen, setAudioOpen] = useState(false), [turn, setTurn] = useState(1), [now, setNow] = useState(performance.now())
   const [replace, setReplace] = useState(false), [restarting, setRestarting] = useState<Subject | null>(null)
   const [extractionStatus, setExtractionStatus] = useState('')
+  const [typed, setTyped] = useState('')
   const mounted = useRef(true), request = useRef<string | null>(null), subjectRef = useRef<Subject | null>(null), saveError = useRef('')
   const frames = useRef<Uint8Array[]>([]), capture = useRef({ bytes: 0, sequence: -1, captureId: '', segmentAt: 0, warning: '' })
   const currentLive = useRef(live); currentLive.current = live
@@ -120,6 +121,7 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
     }
     finally { if (request.current === id) { request.current = null; if (mounted.current) setBusy('') } }
   }
+  function sayNow(): void { if (typed.trim() && live.sayNow(typed)) setTyped('') }
   function cancel(): void { const id = request.current; request.current = null; setBusy(''); if (id) void window.neb.cancelS2SReview(id).catch(e => setError(message(e))) }
   async function start(model: Subject): Promise<void> {
     const before = state.current
@@ -240,6 +242,10 @@ export function S2SWorkspace({ live, config, canStart, prerequisites, visible, s
           {subject && userTurns > high && <p className="s2s-warning" role="status">Hai superato il riferimento dei turni: cerca una chiusura naturale dopo gli obiettivi essenziali.</p>}
           <LiveTranscript guided history={subject ? live.snapshot.history : run.history} opening phase={subject ? live.snapshot.phase : 'idle'} otherLabel={`Model ${stage}`} />
           {!subject && run.finished && restarting === stage && <div className="s2s-replace" role="alert"><p>Riavviando Model {stage} la sua conversazione e l’audio registrato vengono cancellati; appunti, screenshot e audio caricati restano.{stage === 'A' && session.runs.B.history.length ? ' Anche Model B verrà azzerato: segue la traccia di Model A, quindi va rifatto dopo.' : ''} Esporta prima la sessione se vuoi conservarli.</p><button className="secondary-button" onClick={() => setRestarting(null)}>Annulla</button><button className="secondary-button danger" onClick={() => restart(stage as Subject)}>Riavvia Model {stage}</button></div>}
+          {subject && <form className="s2s-say-now" onSubmit={e => { e.preventDefault(); sayNow() }}>
+            <textarea aria-label="Battuta di NEB da dire ora" rows={2} maxLength={4000} value={typed} onChange={e => setTyped(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sayNow() } }} placeholder="Scrivi una battuta: NEB la dice subito, anche interrompendo il modello. Invio per dirla, Maiusc+Invio per andare a capo." />
+            <button type="submit" className="secondary-button" disabled={!live.active || !typed.trim()}><Send size={15} />Di’ ora</button>
+          </form>}
           <div className="s2s-live-controls">{!subject && !run.finished && <button className="primary-button" disabled={!loaded || !canStart || Boolean(busy)} onClick={() => void start(stage as Subject)}><Play size={16} />Avvia Model {stage}</button>}
             {!subject && run.finished && <>{stage === 'A' ? <button className="primary-button" disabled={Boolean(busy)} onClick={() => go('B')}><ArrowRight size={16} />{session.runs.B.finished ? 'Vai a Model B' : 'Torna a Model B'}</button> : <button className="primary-button" disabled={Boolean(busy)} onClick={() => go('evidence')}><ArrowRight size={16} />Vai alle evidenze</button>}<button className="secondary-button" disabled={Boolean(busy) || restarting === stage} onClick={() => setRestarting(stage as Subject)}><RotateCcw size={15} />Riavvia Model {stage}</button></>}
             {subject && <>{live.active && <button className="secondary-button" onClick={live.pause}><Pause size={15} />Pausa</button>}{live.snapshot.phase === 'paused' && <button className="secondary-button" disabled={Boolean(prerequisites)} onClick={() => void live.resume()}><Play size={15} />Riprendi</button>}{live.snapshot.phase === 'listening' && <button className="secondary-button" disabled={!live.canRespond} onClick={live.respondNow}>Rispondi ora</button>}<button className="primary-button" disabled={live.starting} onClick={finish}><Square size={15} />Termina Model {subject}</button></>}

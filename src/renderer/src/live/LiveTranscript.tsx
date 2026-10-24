@@ -30,7 +30,7 @@ export const LiveTranscript = memo(function LiveTranscript({ history, opening, p
         </div>}
         {history.map((item, index) => <article key={item.id} className={`neb-live-turn neb-live-turn-${item.role}`}>
           {/* Guided runs number every utterance, as the S2S Timeline does (T1 is NEB's opening). */}
-          <header>{guided && <span className="neb-live-turn-number">Turno {index + 1}</span>}<strong>{item.role === 'neb' ? 'NEB' : otherLabel}</strong><time>{liveTimestamp(item.atMs)}</time>{item.partial && <span className="neb-live-partial">Interrotto · parziale</span>}</header>
+          <header>{guided && <span className="neb-live-turn-number">Turno {index + 1}</span>}<strong>{item.role === 'neb' ? 'NEB' : otherLabel}</strong><time>{liveTimestamp(item.atMs)}</time>{item.manual && <span className="neb-live-manual">Scritta da te</span>}{item.partial && <span className="neb-live-partial">Interrotto · parziale</span>}</header>
           <p dir="auto">{item.role === 'neb' ? stripVocalTags(item.text) : item.text}</p>
         </article>)}
         {preparing && <div className="neb-live-preparing" role="status"><span /><span /><span /><small>{phase === 'thinking' ? 'NEB prepara la risposta' : 'La tua voce sta arrivando'}</small></div>}

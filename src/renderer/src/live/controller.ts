@@ -1,3 +1,4 @@
+import { agreeFirstPerson } from '../../../shared/liveGender'
 import { DEFAULT_LIVE_LIMITS, MAX_LIVE_AUDIO_BYTES, liveReasoningTimeoutMs, parseLiveConfig, parseLiveLimits, type LiveLimits, type LiveConfig, type LiveDecision, type LiveHistoryItem, type LiveTextEvent, type LiveTurnRequest } from '../../../shared/live'
 import { parseLiveMaterials, type LiveMaterial } from '../../../shared/liveMaterials'
 import type { SpeechTimingMetadata } from '../../../shared/speechMetrics'
@@ -58,6 +59,8 @@ export class LiveController {
   private waitRechecked = false
   private retryableAudio = false
   private decisionTiming: { startedAt: number; completedAt: number } | null = null
+  /** A typed line is playing: the other side talking over it must not take the turn back. */
+  private manualSpeech = false
 
   constructor(private readonly dependencies: Dependencies) {}
   get active(): boolean { return ['listening', 'thinking', 'ready', 'preparing-voice', 'speaking'].includes(this.snapshot.phase) }
@@ -71,6 +74,63 @@ export class LiveController {
 
   respondNow(): void {
     if (this.canRespond && this.withinLimits()) { this.log('manual-response', 'Risposta richiesta dall’utente.'); void this.reason(false, true, !(this.voiceVersion > 0 && this.bytes > 0)) }
+  }
+
+  /**
+   * Speaks the user's own words now, even over the other speaker, and drops any reply in preparation.
+   * What the other side said before the cut is transcribed in parallel and placed before the line.
+   */
+  sayNow(value: string): void {
+    const typed = value.trim()
+    if (!this.active || !typed || typed.length > 4000) return
+    const language = this.profile.language
+    const text = language === 'en' || language === 'ar' ? typed : agreeFirstPerson(typed, this.config.speaker?.gender)
+    const heard = this.voiceVersion > 0 && this.bytes > 0 ? this.pendingAudio() : null
+    const shownId = this.remoteTurnId, cut = this.audioMs - this.lastVoiceMs < this.options.silenceMs
+    this.cancel()
+    this.log('manual', 'Battuta scritta dall’utente: NEB la pronuncia subito.')
+    const decision: LiveDecision = { action: 'speak', transcript: '', text, reason: 'Battuta scritta dall’utente.', costUsd: 0, qwenMs: 0 }
+    const token = ++this.serial
+    const operation = new AbortController(); this.operation = operation
+    this.voiceRetries = 0; this.proposal = decision; this.decisionTiming = null; this.manualSpeech = true
+    const at = Math.max(0, this.dependencies.now() - this.snapshot.startedAt)
+    void this.voice({ decision }, token, operation, false, true)
+    if (heard) void this.transcribeBefore(heard, text, shownId, at, cut)
+  }
+
+  /** Keeps the interrupted turn: updates the transcript already shown, or inserts it before the typed line. */
+  private async transcribeBefore(pcm: Uint8Array, text: string, shownId: string | null, at: number, cut: boolean): Promise<void> {
+    const session = this.session
+    const history = this.snapshot.history.filter((item) => item.id !== shownId).slice(-60).map(({ role, text, partial }) => ({ role, text, ...(partial ? { partial: true } : {}) }))
+    try {
+      const result = await this.dependencies.decide({ requestId: `live-${session}-manual-${this.serial}`, profile: { ...this.profile }, background: this.config.background, persona: this.config.persona,
+        ...(this.config.speaker ? { speaker: { ...this.config.speaker } } : {}), history, audioPcm: pcm, manualText: text }, new AbortController().signal, () => undefined)
+      if (session !== this.session) return
+      if (typeof result.costUsd === 'number' && Number.isFinite(result.costUsd) && result.costUsd >= 0) this.snapshot.costUsd += result.costUsd
+      const heard = result.transcript.trim()
+      if (!heard) return
+      if (shownId && this.snapshot.history.some((item) => item.id === shownId)) this.snapshot.history = this.snapshot.history.map((item) => item.id === shownId ? { ...item, text: heard } : item)
+      else {
+        const index = this.snapshot.history.findIndex((item) => item.manual && item.text === text && item.atMs >= at)
+        const item: LiveUtterance = { id: `live-${session}-manual-q${this.snapshot.history.length}`, atMs: index < 0 ? at : this.snapshot.history[index].atMs, role: 'interlocutor', text: heard, ...(cut ? { partial: true } : {}) }
+        const next = [...this.snapshot.history]; next.splice(index < 0 ? next.length : index, 0, item)
+        this.snapshot.history = next.slice(-200)
+      }
+      this.publish()
+    } catch (error) {
+      if (session === this.session) this.log('manual-transcript', `Trascrizione del modello interrotto non riuscita: ${error instanceof Error ? error.message : 'errore'}`)
+    }
+  }
+
+  private pendingAudio(): Uint8Array {
+    const silentFrames = Math.max(0, this.trailingFrames - 3)
+    const pcm = new Uint8Array(Math.max(0, this.bytes - silentFrames * 3200))
+    let offset = 0
+    for (const frame of this.frames) {
+      if (offset >= pcm.length) break
+      pcm.set(frame.subarray(0, pcm.length - offset), offset); offset += frame.length
+    }
+    return pcm
   }
 
   addMaterial(value: LiveMaterial): void { this.setMaterials([...this.snapshot.materials, value]) }
@@ -126,9 +186,10 @@ export class LiveController {
       if (this.voiceFrames >= 2) {
         this.waitingAt = null; this.waitRechecked = false
         this.voiceVersion++
-        if (['thinking', 'ready', 'preparing-voice'].includes(this.snapshot.phase)) {
+        // A typed line is not a proposal to withdraw: it starts over the other speaker on purpose.
+        if (!this.manualSpeech && ['thinking', 'ready', 'preparing-voice'].includes(this.snapshot.phase)) {
           this.cancel(); this.log('resumed', 'L’interlocutore parla: risposta precedente scartata.'); this.phase('listening', 'L’interlocutore continua · ascolto.')
-        } else if (this.snapshot.phase === 'speaking' && this.voiceFrames >= this.options.interruptMs / 100 && this.audioMs - this.segmentStartMs >= this.options.interruptMs) {
+        } else if (this.snapshot.phase === 'speaking' && !this.manualSpeech && this.voiceFrames >= this.options.interruptMs / 100 && this.audioMs - this.segmentStartMs >= this.options.interruptMs) {
           this.cancel(); this.log('interruption', 'L’interlocutore ha interrotto NEB.'); this.phase('listening', 'Interruzione · ascolto l’interlocutore.')
         }
       }
@@ -216,13 +277,7 @@ export class LiveController {
     const token = ++this.serial, session = this.session
     const operation = new AbortController(); this.operation = operation
     // End-of-turn silence is useful locally, but only a short tail is needed by Qwen.
-    const silentFrames = Math.max(0, this.trailingFrames - 3)
-    const pcm = new Uint8Array(Math.max(0, this.bytes - silentFrames * 3200))
-    let offset = 0
-    for (const frame of this.frames) {
-      if (offset >= pcm.length) break
-      pcm.set(frame.subarray(0, pcm.length - offset), offset); offset += frame.length
-    }
+    const pcm = this.pendingAudio()
     this.analyzedVersion = this.voiceVersion
     this.waitingAt = null
     if (endOfTurn) this.waitRechecked = true
@@ -309,7 +364,7 @@ export class LiveController {
     await this.voice({ decision }, token, operation, decision.transcript.trim().length > 0)
   }
 
-  private async voice(content: { decision: LiveDecision } | { stream: LiveSegmentQueue }, token: number, operation: AbortController, answersSpeech: boolean): Promise<void> {
+  private async voice(content: { decision: LiveDecision } | { stream: LiveSegmentQueue }, token: number, operation: AbortController, answersSpeech: boolean, manual = false): Promise<void> {
     const session = this.session
     const responseId = `response-${session}-${token}`
     const decisionTiming = this.decisionTiming
@@ -321,8 +376,8 @@ export class LiveController {
     this.log('voice-preparing', 'Avvio generazione della voce.', { responseId })
     const onStarted = (): boolean => {
       if (token !== this.serial || operation.signal.aborted || !this.active) return false
-      if (this.audioMs - this.lastVoiceMs < this.options.silenceMs) { this.cancel(); this.phase('listening', 'L’interlocutore sta parlando · attendo.'); return false }
-      this.playing = this.addHistory('neb', text())
+      if (!manual && this.audioMs - this.lastVoiceMs < this.options.silenceMs) { this.cancel(); this.phase('listening', 'L’interlocutore sta parlando · attendo.'); return false }
+      this.playing = this.addHistory('neb', text(), manual)
       this.snapshot.turns++
       const playbackAt = this.dependencies.now()
       this.log('voice-start', 'Primo audio in riproduzione.', { durationMs: Math.round(playbackAt - preparingAt), responseId })
@@ -330,7 +385,7 @@ export class LiveController {
         this.log('turn-response', 'Fine del parlato rilevato → primo audio in riproduzione.', { durationMs: Math.round(playbackAt - this.lastSpeechAt), responseId, turnNumber: this.snapshot.turns, breakdown: decisionTiming ? responseBreakdown(this.lastSpeechAt, decisionTiming.startedAt, decisionTiming.completedAt, preparingAt, playbackAt) : null })
       }
       this.resetAudio()
-      this.phase('speaking', 'NEB parla · ascolto eventuali interruzioni.')
+      this.phase('speaking', manual ? 'NEB pronuncia la tua battuta.' : 'NEB parla · ascolto eventuali interruzioni.')
       return true
     }
     const timing: LiveTimingRecorder = (kind, durationMs, metadata) => {
@@ -341,7 +396,7 @@ export class LiveController {
       else await this.dependencies.speakSegments!(content.stream, operation.signal, onStarted, timing)
       if (token !== this.serial || operation.signal.aborted) return
       this.updatePlaying(text())
-      this.playing = null; this.stream = null; this.operation = null; this.proposal = null; this.snapshot.nextText = ''
+      this.playing = null; this.stream = null; this.operation = null; this.proposal = null; this.snapshot.nextText = ''; this.manualSpeech = false
       if (this.audioMs - this.lastVoiceMs > 300) this.resetAudio()
       this.phase('listening', 'Ascolto l’interlocutore.')
       this.withinLimits()
@@ -390,14 +445,14 @@ export class LiveController {
   }
 
   private recoverVoice(decision: LiveDecision | null, message: string): void {
-    const started = this.playing !== null
+    const started = this.playing !== null, manual = this.manualSpeech
     this.cancel()
     this.log('voice-error', message)
     if (started) {
       // Already heard speech must never restart from the beginning.
       this.phase('listening', 'Voce interrotta · risposta segnata come parziale, ascolto la prossima domanda.')
       this.withinLimits()
-    } else if (decision && this.voiceRetries < 1 && !/invalid|not available|unavailable|configura|non disponibile|uscita|device|rejected|select a voice/i.test(message)) {
+    } else if (decision && !manual && this.voiceRetries < 1 && !/invalid|not available|unavailable|configura|non disponibile|uscita|device|rejected|select a voice/i.test(message)) {
       this.voiceRetries++
       this.proposal = decision; this.proposalAt = this.dependencies.now() + 1500
       this.snapshot.nextText = decision.text
@@ -405,8 +460,8 @@ export class LiveController {
     } else this.pause(message, true)
   }
 
-  private addHistory(role: LiveHistoryItem['role'], text: string): LiveUtterance {
-    const item: LiveUtterance = { id: `live-${this.session}-${this.serial}-${this.snapshot.history.length}`, atMs: Math.max(0, this.dependencies.now() - this.snapshot.startedAt), role, text }
+  private addHistory(role: LiveHistoryItem['role'], text: string, manual = false): LiveUtterance {
+    const item: LiveUtterance = { id: `live-${this.session}-${this.serial}-${this.snapshot.history.length}`, atMs: Math.max(0, this.dependencies.now() - this.snapshot.startedAt), role, text, ...(manual ? { manual: true } : {}) }
     this.snapshot.history = [...this.snapshot.history, item].slice(-200)
     return item
   }
@@ -414,7 +469,7 @@ export class LiveController {
     this.serial++; this.operation?.abort(); this.operation = null
     this.stream?.close(); this.stream = null
     if (this.playing) { this.snapshot.history = this.snapshot.history.map((item) => item.id === this.playing?.id ? { ...item, partial: true } : item); this.log('partial', 'Intervento NEB interrotto; testo pronunciato solo in parte.'); this.playing = null }
-    this.proposal = null; this.snapshot.nextText = ''
+    this.proposal = null; this.snapshot.nextText = ''; this.manualSpeech = false
   }
   private resetAudio(): void { this.remoteTurnId = null; this.frames = []; this.bytes = 0; this.preRoll = []; this.audioMs = 0; this.voiceFrames = 0; this.lastVoiceMs = -Infinity; this.lastSpeechAt = null; this.voiceVersion = 0; this.analyzedVersion = 0; this.trailingFrames = 0; this.waitingAt = null; this.waitRechecked = false; this.retryableAudio = false }
   private phase(phase: LivePhase, message: string): void { this.snapshot.phase = phase; this.snapshot.message = message; this.phaseAt = this.dependencies.now(); this.publish() }

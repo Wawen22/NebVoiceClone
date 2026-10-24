@@ -147,7 +147,7 @@ export function parseReviewSession(value: unknown): ReviewSession {
   if (v.schemaVersion !== 1 || !['scenario', 'plan', 'A', 'B', 'evidence', 'result'].includes(String(v.stage))) throw new Error('Sessione S2S non valida.')
   const minMinutes = num(v.minMinutes, 1, 60), maxMinutes = num(v.maxMinutes, minMinutes, 60)
   const parseRun = (value: unknown): ReviewRun => { const r = obj(value); return {
-    history: list(r.history, 400, item => { const h = obj(item); if (h.role !== 'neb' && h.role !== 'interlocutor') throw new Error('Ruolo S2S non valido.'); return { id: txt(h.id, 100), role: h.role, text: txt(h.text, 16000), atMs: num(h.atMs, 0, 86400000), ...(h.partial === undefined ? {} : { partial: bool(h.partial) }) } }),
+    history: list(r.history, 400, item => { const h = obj(item); if (h.role !== 'neb' && h.role !== 'interlocutor') throw new Error('Ruolo S2S non valido.'); return { id: txt(h.id, 100), role: h.role, text: txt(h.text, 16000), atMs: num(h.atMs, 0, 86400000), ...(h.partial === undefined ? {} : { partial: bool(h.partial) }), ...(h.manual === undefined ? {} : { manual: bool(h.manual) }) } }),
     audio: list(r.audio, 100, parseReviewAudio), notes: txt(r.notes, 40000), screenshots: list(r.screenshots, 6, parseLiveImageData), durationMs: num(r.durationMs, 0, 86400000), captureWarning: txt(r.captureWarning, 3000), finished: bool(r.finished), ...(r.outline === undefined ? {} : { outline: txt(r.outline, 4000) }) } }
   const parsedRuns = { A: parseRun(runs.A), B: parseRun(runs.B) }
   const totalAudio = [...parsedRuns.A.audio, ...parsedRuns.B.audio].reduce((n, a) => n + a.data.length, 0)

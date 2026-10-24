@@ -534,6 +534,43 @@ describe('NEB Live free conversation', () => {
     expect(h.controller.snapshot.phase).toBe('listening'); expect(h.plays[0].signal.aborted).toBe(true)
   })
 
+  it('speaks a typed line word for word over the other speaker and keeps what they said before it', async () => {
+    const h = setup(); h.controller.start({ ...config, speaker: { vocalTags: false, gender: 'F' } }, false); h.feed(10, true)
+    h.controller.sayNow('Aspetta, sono confuso: riassumi in breve.')
+    expect(h.plays[0].text).toBe('Aspetta, sono confusa: riassumi in breve.')
+    expect(h.requests[0]).toMatchObject({ manualText: 'Aspetta, sono confusa: riassumi in breve.' })
+    expect(h.requests[0].audioPcm?.length).toBeGreaterThan(0)
+    h.feed(5, true)
+    expect(h.controller.snapshot.phase).toBe('preparing-voice')
+    expect(h.plays[0].start()).toBe(true)
+    h.feed(30, true)
+    expect(h.controller.snapshot.phase).toBe('speaking'); expect(h.plays[0].signal.aborted).toBe(false)
+    h.replies[0].resolve({ action: 'speak', transcript: 'Allora, per la pasta ti servono', text: '', reason: 'Battuta scritta', costUsd: 0.001, qwenMs: 0 }); await settle()
+    expect(h.controller.snapshot.history.map(({ role, text, partial, manual }) => ({ role, text, partial, manual }))).toEqual([
+      { role: 'interlocutor', text: 'Allora, per la pasta ti servono', partial: true, manual: undefined },
+      { role: 'neb', text: 'Aspetta, sono confusa: riassumi in breve.', partial: undefined, manual: true }
+    ])
+    h.plays[0].done.resolve(); await settle()
+    expect(h.controller.snapshot.phase).toBe('listening')
+  })
+
+  it('sends the session voice to every turn, so gender and vocal tags reach Qwen', () => {
+    const h = setup(); h.controller.start({ ...config, speaker: { vocalTags: true, gender: 'F' } }, true)
+    expect(h.requests[0].speaker).toEqual({ vocalTags: true, gender: 'F' })
+  })
+
+  it('drops a reply in preparation when the user types a line', async () => {
+    const h = setup(); h.controller.start(config, false); h.feed(10, true); h.feed(15)
+    expect(h.requests).toHaveLength(1)
+    h.controller.sayNow('Torniamo al punto, per favore.')
+    expect(h.signals[0].aborted).toBe(true)
+    expect(h.requests[1].manualText).toBe('Torniamo al punto, per favore.')
+    h.replies[0].resolve(decision()); await settle()
+    expect(h.plays).toHaveLength(1); expect(h.plays[0].text).toBe('Torniamo al punto, per favore.')
+    h.controller.stop(); h.controller.sayNow('Ancora')
+    expect(h.plays).toHaveLength(1)
+  })
+
   it('freezes the session profile and rejects invalid session limits', () => {
     const h = setup(); const copy = structuredClone(config); h.controller.start(copy, true); copy.profiles[0].context = 'Mutated'
     expect(h.requests[0].profile.context).toBe('Sviluppo')

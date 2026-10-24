@@ -24,7 +24,8 @@ export const DEFAULT_LIVE_LIMITS: LiveLimits = { durationMinutes: 20, maxTurns: 
 /** The voice NEB speaks with this session: grammatical gender and whether it renders <sigh>-style tags. */
 export interface LiveSpeaker { gender?: 'M' | 'F'; vocalTags: boolean }
 export interface LiveConfig { schemaVersion: 1; background: string; persona: string; profiles: LiveProfile[]; selectedProfileId: string; limits?: LiveLimits; s2s?: GuidedContext; speaker?: LiveSpeaker }
-export interface LiveHistoryItem { role: 'neb' | 'interlocutor'; text: string; partial?: boolean }
+/** manual: a NEB line the user typed during the live, spoken word for word. */
+export interface LiveHistoryItem { role: 'neb' | 'interlocutor'; text: string; partial?: boolean; manual?: boolean }
 export interface LiveTurnRequest {
   requestId: string
   profile: LiveProfile
@@ -39,6 +40,8 @@ export interface LiveTurnRequest {
   visualOnly?: boolean
   s2s?: GuidedTurnContext
   speaker?: LiveSpeaker
+  /** The words the user typed for NEB: only the model audio heard before them is transcribed. */
+  manualText?: string
 }
 export interface LiveQwenStep { kind: 'decision' | 'transcription' | 'repair'; durationMs: number; costLookupMs: number; completionTokens?: number }
 export interface LiveDecision { action: 'speak' | 'wait' | 'pause' | 'complete'; transcript: string; text: string; reason: string; costUsd: number | null; qwenMs: number; knownCostUsd?: number; repairAttempted?: boolean; retryable?: boolean; validationIssue?: string; qwenSteps?: LiveQwenStep[] }
@@ -107,7 +110,7 @@ export function parseLiveConfig(value: unknown): LiveConfig {
   const profiles = v.profiles.map(parseLiveProfile)
   const selectedProfileId = text(v.selectedProfileId, 100, true)
   if (new Set(profiles.map((p) => p.id)).size !== profiles.length || !profiles.some((p) => p.id === selectedProfileId)) throw new Error('Profilo NEB Live duplicato o selezione mancante.')
-  return { schemaVersion: 1, background: text(v.background, 40000), persona: text(v.persona, 20000), profiles, selectedProfileId, limits: parseLiveLimits(v.limits === undefined ? DEFAULT_LIVE_LIMITS : v.limits), ...(v.s2s === undefined ? {} : { s2s: parseGuidedContext(v.s2s) }) }
+  return { schemaVersion: 1, background: text(v.background, 40000), persona: text(v.persona, 20000), profiles, selectedProfileId, limits: parseLiveLimits(v.limits === undefined ? DEFAULT_LIVE_LIMITS : v.limits), ...(v.s2s === undefined ? {} : { s2s: parseGuidedContext(v.s2s) }), ...(v.speaker === undefined ? {} : { speaker: parseLiveSpeaker(v.speaker) }) }
 }
 function parseLiveSpeaker(value: unknown): LiveSpeaker {
   const v = object(value)
@@ -119,6 +122,7 @@ export function parseLiveTurnRequest(value: unknown): LiveTurnRequest {
   if (v.opening !== undefined && typeof v.opening !== 'boolean') throw new Error('Apertura NEB Live non valida.')
   if (v.endOfTurn !== undefined && typeof v.endOfTurn !== 'boolean') throw new Error('Fine turno NEB Live non valida.')
   if (v.visualOnly !== undefined && typeof v.visualOnly !== 'boolean') throw new Error('Analisi allegati NEB Live non valida.')
+  if (v.manualText !== undefined && (typeof v.manualText !== 'string' || !v.manualText.trim() || v.manualText.length > 4000 || !(v.audioPcm instanceof Uint8Array) || v.transcript !== undefined || v.opening || v.visualOnly)) throw new Error('Battuta manuale NEB Live non valida.')
   const materials = parseLiveMaterials(v.materials)
   const audio = v.audioPcm instanceof Uint8Array && v.audioPcm.length > 0 && v.audioPcm.length % 2 === 0 && v.audioPcm.length <= MAX_LIVE_AUDIO_BYTES
   const transcript = typeof v.transcript === 'string' && v.transcript.trim().length > 0 && v.transcript.length <= 16000
@@ -130,7 +134,7 @@ export function parseLiveTurnRequest(value: unknown): LiveTurnRequest {
     return { role: h.role as LiveHistoryItem['role'], text: text(h.text, 16000, true), ...(h.partial !== undefined ? { partial: h.partial as boolean } : {}) }
   })
   return { requestId: text(v.requestId, 100, true), profile: parseLiveProfile(v.profile), background: text(v.background, 40000), persona: text(v.persona, 20000), history, ...(v.s2s === undefined ? {} : { s2s: parseGuidedTurn(v.s2s) }), ...(v.speaker === undefined ? {} : { speaker: parseLiveSpeaker(v.speaker) }),
-    ...(audio ? { audioPcm: new Uint8Array(v.audioPcm as Uint8Array) } : {}), ...(transcript ? { transcript: v.transcript as string } : {}), ...(v.opening === true ? { opening: true } : {}), ...(v.endOfTurn !== undefined ? { endOfTurn: v.endOfTurn as boolean } : {}), ...(materials.length ? { materials } : {}), ...(v.visualOnly === true ? { visualOnly: true } : {}) }
+    ...(audio ? { audioPcm: new Uint8Array(v.audioPcm as Uint8Array) } : {}), ...(transcript ? { transcript: v.transcript as string } : {}), ...(v.opening === true ? { opening: true } : {}), ...(v.endOfTurn !== undefined ? { endOfTurn: v.endOfTurn as boolean } : {}), ...(materials.length ? { materials } : {}), ...(v.visualOnly === true ? { visualOnly: true } : {}), ...(typeof v.manualText === 'string' ? { manualText: v.manualText.trim() } : {}) }
 }
 
 export class LiveDecisionError extends Error {

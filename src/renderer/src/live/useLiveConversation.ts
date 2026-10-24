@@ -203,6 +203,18 @@ export function useLiveConversation(args: Arguments) {
     finally { if (!startup.current.pending) setStarting(false) }
   }
   function stop(): void { startup.current.cancel(); setStarting(false); setError(''); controller.stop(); unlockSpeech(); latest.current.avatar?.endLive() }
+  /** Returns false when the line could not be sent, so the typed text stays in the field. */
+  function sayNow(text: string): boolean {
+    setError('')
+    try {
+      if (!controller.active) throw new Error('Avvia la conversazione prima di scrivere una battuta.')
+      if (!latest.current.available || latest.current.otherBusy()) throw new Error(latest.current.unavailableReason || 'Ferma le altre operazioni prima di parlare.')
+      const status = requireCapture()
+      if (!session.current || status.captureId !== session.current.capture.captureId || !sameSource(session.current.capture.target, status.target)) throw new Error('Ascolto o scheda cambiati: verifica il collegamento prima di parlare.')
+      controller.sayNow(text)
+      return true
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); return false }
+  }
   function respondNow(): void {
     setError('')
     try {
@@ -235,7 +247,7 @@ export function useLiveConversation(args: Arguments) {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   return { snapshot, audioStatus, receiving, error, starting, unavailableReason: args.unavailableReason, locked: controller.locked || starting, active: controller.active,
-    sessionLimits: controller.limits, getSnapshot: () => controller.snapshot, canRespond: controller.canRespond, isLocked: () => controller.locked || startup.current.pending, start, pause: () => { controller.pause(); latest.current.avatar?.disconnect() }, resume, respondNow, stop, newConversation, applyLimits, exportLog,
+    sessionLimits: controller.limits, getSnapshot: () => controller.snapshot, canRespond: controller.canRespond, isLocked: () => controller.locked || startup.current.pending, start, pause: () => { controller.pause(); latest.current.avatar?.disconnect() }, resume, respondNow, sayNow, stop, newConversation, applyLimits, exportLog,
     captureSource: (id: string) => addImage(() => window.neb.captureLiveSource(id)), pasteImage: () => addImage(() => window.neb.readLiveClipboardImage()), importImage, addSnippet, removeMaterial: (id: string) => controller.removeMaterial(id) }
 }
 export type LiveConversation = ReturnType<typeof useLiveConversation>

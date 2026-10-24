@@ -54,6 +54,9 @@
 .s2s-main > .s2s-hint, .s2s-main > .s2s-warning { margin: 10px 20px 0; }
 .s2s-main .neb-live-transcript-wrap { min-height: 0; overflow: hidden; }
 .s2s-main .neb-live-transcript { flex: 1; min-height: 0; }
+.s2s-say-now { display: flex; align-items: flex-end; gap: 8px; flex: none; padding: 12px 20px 0; border-top: 1px solid #30434e; }
+.s2s-say-now textarea { flex: 1; min-width: 0; min-height: 44px; resize: vertical; }
+.s2s-say-now + .s2s-live-controls { border-top: 0; }
 .s2s-live-controls { display: flex; flex-wrap: wrap; gap: 8px; flex: none; padding: 16px 20px; border-top: 1px solid #30434e; }
 .s2s-main > .s2s-plan-reference { flex: none; padding: 0 20px; margin: 0 0 12px; max-height: 150px; overflow: auto; }
 .s2s-plan-reference pre { white-space: pre-wrap; font: inherit; line-height: 1.6; color: #b3c7d0; }
@@ -111,6 +114,8 @@
   .s2s-live-counters span { font-size: 14px; }
   .s2s-live-counters small { font-size: 10px; }
   .s2s-live-controls { padding: 8px; gap: 5px; }
+  .s2s-say-now { padding: 8px 8px 0; gap: 5px; }
+  .s2s-say-now textarea { font-size: 12px; }
   .s2s-live-controls .primary-button { font-size: 11px; min-height: 34px; padding: 7px 9px; }
   .s2s-main > .s2s-plan-reference { display: none; }
   .s2s-notes { padding: 8px 4px; }

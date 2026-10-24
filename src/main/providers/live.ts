@@ -202,6 +202,12 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
     if (typeof raw.transcript !== 'string' || raw.transcript.length > 16000) throw new LiveDecisionError('trascrizione separata mancante o troppo lunga.')
     transcript = raw.transcript.trim()
   }
+  // The user already chose NEB's words: only record what the model said before being cut off.
+  if (request.manualText !== undefined) {
+    const manual = (reason: string): LiveDecision => ({ action: 'speak', transcript, text: agree(request.manualText!), reason, ...metadata() })
+    try { await transcribe() } catch (error) { return manual(`Battuta scritta dall’utente; trascrizione del modello non riuscita: ${error instanceof Error ? error.message : 'errore del provider'}`) }
+    return manual('Battuta scritta dall’utente durante la live.')
+  }
   // Long audio and mixed vision/audio can omit both transcript and answer.
   // Recognize speech once first, then answer from authoritative text. Short
   // audio retains the single-call path; the 30s boundary matches its token budget.

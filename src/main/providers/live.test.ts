@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { generateLiveTurn } from './live'
-import { DEFAULT_LIVE_CONFIG, type LiveTurnRequest } from '../../shared/live'
+import { DEFAULT_LIVE_CONFIG, parseLiveTurnRequest, type LiveTurnRequest } from '../../shared/live'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers() })
 const request: LiveTurnRequest = { requestId: 'live-1', profile: DEFAULT_LIVE_CONFIG.profiles[0], background: 'BACKGROUND VERIFIED', persona: 'PERSONA STYLE', history: [{ role: 'neb', text: 'Ciao.', partial: true }], audioPcm: new Uint8Array([0, 0, 255, 127]) }
@@ -514,6 +514,16 @@ it('corrects first-person agreement to the voice gender in streamed, complete an
   expect((await generateLiveTurn({ ...request, speaker: { vocalTags: true } }, { apiKey: 'test' })).text).toBe(text)
   const opening = await generateLiveTurn({ requestId: 'open', opening: true, profile: request.profile, background: '', persona: '', history: [], speaker: female, s2s: { plan: 'Piano', subject: 'A', openingText: 'Ciao, sono preoccupato per la cena.', targetMinutes: 3, targetTurns: 4, elapsedSeconds: 0, userTurns: 0 } }, { apiKey: 'test' })
   expect(opening.text).toBe('Ciao, sono preoccupata per la cena.')
+})
+
+it('only transcribes the model before a typed line and returns the typed words', async () => {
+  const payloads: Payload[] = []
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { payloads.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ transcript: 'Allora, per la pasta' }) } }], usage: { cost: 0.001 } })) })
+  const result = await generateLiveTurn({ ...request, manualText: 'Mi sono perso: riassumi.', speaker: { vocalTags: true, gender: 'F' } }, { apiKey: 'test' })
+  expect(result).toMatchObject({ action: 'speak', transcript: 'Allora, per la pasta', text: 'Mi sono persa: riassumi.', costUsd: 0.001 })
+  expect(payloads).toHaveLength(1)
+  expect(payloads[0].response_format.json_schema).toMatchObject({ name: 'neb_live_transcript' })
+  expect(() => parseLiveTurnRequest({ ...request, audioPcm: undefined, transcript: 'Ciao', manualText: 'Ok' })).toThrow('Battuta manuale')
 })
 
 it('steers Model B along the trajectory NEB set with Model A', async () => {

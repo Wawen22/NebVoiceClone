@@ -78,6 +78,7 @@
 .neb-live-turn p { margin: 9px 0 0; color: #e0ebee; font-size: 14px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
 .neb-live-turn-number { padding: 2px 7px; border: 1px solid #36505c; border-radius: 999px; color: #b9ccd4; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .neb-live-turn-neb .neb-live-turn-number { border-color: #3c6a5f; color: #a9dccf; }
+.neb-live-manual { padding: 2px 5px; border: 1px solid #3b5f8a; border-radius: 4px; color: #9cc4f2; font-size: 9px; }
 .neb-live-partial { padding: 2px 5px; border: 1px solid #735633; border-radius: 4px; color: var(--warning); font-size: 9px; }
 .neb-live-follow { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; border: 1px solid #3b655c; border-radius: 20px; background: #17352d; color: #b6eada; box-shadow: 0 4px 12px #0005; font-size: 11px; white-space: nowrap; }
 .neb-live-preparing { display: flex; align-items: center; align-self: flex-end; gap: 4px; padding: 10px 2px; }
