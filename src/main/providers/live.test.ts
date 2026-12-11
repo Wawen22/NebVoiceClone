@@ -61,6 +61,25 @@ it('does not add another model request for valid first-person speech', async () 
   expect(fetcher).toHaveBeenCalledTimes(1)
 })
 
+it('gives the Zara profile interview guidance on follow-ups without applying it to free chat', async () => {
+  const payloads: Payload[] = []
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    payloads.push(JSON.parse(String(init.body)))
+    return reply({ action: 'speak', text: 'Controllerei il piano di esecuzione.' })
+  })
+  const turn = { ...request, audioPcm: undefined, transcript: 'E perché?' }
+  await generateLiveTurn({ ...turn, profile: { ...turn.profile, id: 'zara-interview' } }, { apiKey: 'test' })
+  await generateLiveTurn({ ...turn, profile: DEFAULT_LIVE_CONFIG.profiles.find(profile => profile.id === 'free')! }, { apiKey: 'test' })
+
+  expect(payloads).toHaveLength(2)
+  const [interview, free] = payloads.map(payload => payload.messages[0].content)
+  expect(interview).toMatch(/follow-up.*rispondi solo al punto nuovo/i)
+  expect(interview).toContain('STAR')
+  expect(interview).not.toContain('Inizia con una reazione breve')
+  expect(free).toContain('Inizia con una reazione breve')
+  expect(free).not.toContain('PARLATO DA COLLOQUIO')
+})
+
 it('repairs an unrequested name correction even when the model no longer claims to be AI', async () => {
   const fetcher = vi.fn()
     .mockResolvedValueOnce(reply({ ...decision, text: 'Mi chiamo Neb, non Mohamed Radwane. Lavoro nello sviluppo web.' }))

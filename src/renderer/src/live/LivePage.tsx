@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AudioLines, Check, ChevronRight, Download, FolderOpen, Headphones, Mic, Pause, Play, Plus, RefreshCw, Save, Settings2, Square, Trash2, X } from 'lucide-react'
 import type { AppSettings } from '../../../shared/contracts'
-import { DEFAULT_LIVE_LIMITS, parseLiveLimits, type LiveConfig, type LiveLimits, type LiveProfile } from '../../../shared/live'
+import { DEFAULT_LIVE_LIMITS, ZARA_INTERVIEW_PROFILE, parseLiveLimits, type LiveConfig, type LiveLimits, type LiveProfile } from '../../../shared/live'
 import { NEB_EXTENSION_ID, type OutlierSetup } from '../../../shared/outlier'
 import type { AudioOutput } from '../audio/AudioEngine'
 import type { LiveConversation } from './useLiveConversation'
@@ -76,6 +76,7 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
   try { parseLiveLimits(limits) } catch (reason) { limitsError = errorMessage(reason) }
   const sessionLimits = live.snapshot.phase === 'idle' ? limits : live.sessionLimits
   const profile = config?.profiles.find((item) => item.id === config.selectedProfileId)
+  const canAddZara = config && config.profiles.length < 30 && !config.profiles.some((item) => item.id === ZARA_INTERVIEW_PROFILE.id)
   const output = outputs.find((item) => item.deviceId === settings.outputDeviceId)
   const routed = Boolean(output && /CABLE Input/i.test(output.label))
   const voiceName = speechVoiceLabel(settings)
@@ -160,6 +161,14 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
 
   function editProfile(patch: Partial<LiveProfile>): void {
     if (config && profile) edit({ ...config, profiles: config.profiles.map((item) => item.id === profile.id ? { ...item, ...patch } : item) })
+  }
+
+  function selectProfile(id: string): void {
+    if (!config) return
+    const profiles = id === ZARA_INTERVIEW_PROFILE.id && canAddZara
+      ? [...config.profiles, { ...ZARA_INTERVIEW_PROFILE }]
+      : config.profiles
+    edit({ ...config, selectedProfileId: id, profiles })
   }
 
   function addProfile(): void {
@@ -247,8 +256,9 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
       <S2SWorkspace live={live} config={config} canStart={canStart} prerequisites={prerequisites} visible={guided} silenceMs={silenceMs} onConfigure={showAudio} />
       <section className="neb-live-session" aria-label="Conversazione live" hidden={guided}>
         <div className="neb-live-toolbar">
-          <label className="neb-live-profile-select" htmlFor="neb-live-profile"><span>Profilo</span><select id="neb-live-profile" value={profile?.id ?? ''} disabled={locked || loading || !config} onChange={(event) => { if (config) edit({ ...config, selectedProfileId: event.target.value }) }}>
+          <label className="neb-live-profile-select" htmlFor="neb-live-profile"><span>Profilo</span><select id="neb-live-profile" value={profile?.id ?? ''} disabled={locked || loading || !config} onChange={(event) => selectProfile(event.target.value)}>
             {config?.profiles.map((item) => <option key={item.id} value={item.id}>{item.name || 'Profilo senza nome'}</option>)}
+            {canAddZara && <option value={ZARA_INTERVIEW_PROFILE.id}>{ZARA_INTERVIEW_PROFILE.name}</option>}
           </select></label>
           <button type="button" className={`neb-live-connection ${captureReady ? 'ready' : ''}`} onClick={showAudio} title={live.audioStatus.target?.url || 'Collega e ascolta la scheda dal popup del browser'}>
             <span className={`status-dot ${captureReady ? 'green' : 'amber'}`} /><span>{captureReady ? live.audioStatus.target?.title || 'Browser in ascolto' : 'Collega il browser'}</span><ChevronRight size={14} />

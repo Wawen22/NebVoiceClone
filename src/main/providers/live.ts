@@ -1,4 +1,4 @@
-import { LiveDecisionError, liveReasoningTimeoutMs, parseLiveDecision, parseLiveTurnRequest, type LiveDecision, type LiveTurnRequest, type LiveQwenStep } from '../../shared/live'
+import { LiveDecisionError, ZARA_INTERVIEW_PROFILE, liveReasoningTimeoutMs, parseLiveDecision, parseLiveTurnRequest, type LiveDecision, type LiveTurnRequest, type LiveQwenStep } from '../../shared/live'
 import { S2S_QWEN_MODEL } from './qwen'
 import { liveLanguageInstruction, liveSpeechLanguageIssue } from '../../shared/liveLanguage'
 import { liveIdentityInstructions, liveIdentityIssue } from './liveIdentity'
@@ -21,6 +21,13 @@ const naturalSpeech = `PARLATO UMANO: text è parlato spontaneo, non testo scrit
 - Esitazioni umane con misura, nella lingua della risposta: ogni tanto "ehm", "cioè", "beh", "mh", "allora", una frase ripresa o corretta ("No, aspetta, cioè…"); in inglese "um", "uh", "I mean", "well". Al massimo una o due per turno, non in ogni turno, mai dentro dati, numeri o richieste precise.
 - Niente ripetizioni: non riusare frasi, domande o chiusure dei tuoi turni precedenti in cronologia. Al massimo una domanda per turno e non chiudere sempre con una domanda.
 - usedOpenings elenca come sono iniziati i tuoi ultimi turni: non riusare quegli attacchi (per esempio un altro «Ok, …») né la stessa struttura di turno. Non riassumere ogni volta ciò che hai ricevuto («quindi ho capito: …»): un breve riepilogo al massimo una volta, quando serve davvero.`
+
+const interviewSpeech = `PARLATO DA COLLOQUIO: inizia con la risposta sostanziale nella prima frase. Usa un registro professionale e naturale, senza intercalari di routine, formule ripetute o titoli letti ad alta voce.
+- Per un follow-up, rispondi solo al punto nuovo. Usa la cronologia per capire riferimenti brevi come «Why?» o «What would you measure first?». Una domanda breve ma completa richiede una risposta, anche se è di una sola parola.
+- Per una domanda tecnica aperta, dai prima la scelta o la diagnosi. Spiega il meccanismo, il compromesso più rilevante e come lo verificheresti, quando pertinenti. Nel debugging parti da segnali osservabili e chiudi con una verifica del risultato.
+- Per un'esperienza, usa STAR in modo naturale: poche parole sul contesto, poi contributo personale, ragione della scelta, risultato documentato ed eventuale lezione. Se manca un episodio pertinente, dichiara con semplicità il limite e descrivi l'approccio che adotteresti. I dettagli personali devono provenire dal background.
+- Per codice o output AI, parti dal requisito, spiega il difetto o la soluzione e indica un caso limite o un test concreto. Per un'esercitazione algoritmica aggiungi la complessità se pertinente. Rispetta gli allegati e le informazioni effettivamente disponibili.
+- Per un follow-up semplice bastano una o due frasi. Per una domanda articolata sviluppa i passaggi in poche frasi collegate, rispondendo a ogni parte richiesta. Esprimi l'incertezza quando serve e chiedi un solo chiarimento se manca un dato indispensabile.`
 
 function speakerInstructions(speaker: LiveTurnRequest['speaker']): string {
   const tags = speaker?.vocalTags
@@ -104,6 +111,7 @@ function decisionObject(content: unknown): Record<string, unknown> {
 
 export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey?: string; signal?: AbortSignal; onText?: (event: LiveTextEvent) => void } = {}): Promise<LiveDecision> {
   const request = parseLiveTurnRequest(value)
+  const speechStyle = !request.s2s && request.profile.id === ZARA_INTERVIEW_PROFILE.id ? interviewSpeech : naturalSpeech
   options.signal?.throwIfAborted()
   // A safety net for the prompt: the voice gender is known, so first-person agreement must match it.
   const agree = (text: string): string => request.profile.language === 'en' || request.profile.language === 'ar' ? text : agreeFirstPerson(text, request.speaker?.gender)
@@ -250,7 +258,7 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
       if (wav && suppliedTranscript === undefined) userContent.push({ type: 'input_audio', input_audio: { data: wav, format: 'wav' } })
       // Above 0.2 so replies stop repeating themselves; transcription runs separately for long audio.
       const raw = await completion({ model: S2S_QWEN_MODEL, temperature: 0.6, max_tokens: (request.audioPcm?.length ?? 0) > 30 * 32000 ? 6000 : 2500, reasoning: { enabled: false }, provider: { require_parameters: true }, response_format: responseFormat(!omitTranscript, request.profile.language), messages: [
-          { role: 'system', content: instructions + '\n' + naturalSpeech + '\n' + speakerInstructions(request.speaker) + (request.s2s ? "\n" + guidedLiveInstructions : "") + (omitTranscript ? '\nPer questa richiesta il formato contiene solo action e text: NON generare transcript. La trascrizione fornita è già riconosciuta e viene conservata dal sistema senza riscritture; rispondi a quelle parole e agli allegati. Per opening/visualOnly non ci sono nuove parole dell’interlocutore.' : '') + (attempt > 0 ? '\nCorreggi la decisione precedente: con action=speak serve text non vuoto. Usa la trascrizione riconosciuta senza inventare parole mancanti. Correzione richiesta: ' + repairIssue : '') + '\nConfigurazione autorizzata dall’utente:\n' + JSON.stringify({ background: request.background, persona: request.persona, profile: request.profile }) + '\nVincolo finale di ruolo: text è la battuta dell’utente umano descritto nel background, mai la risposta del software NEB. Non correggere spontaneamente il nome e non inventare esperienze. ' + genderRule(request.speaker) + '\n' + liveLanguageInstruction(request.profile.language) },
+          { role: 'system', content: instructions + '\n' + speechStyle + '\n' + speakerInstructions(request.speaker) + (request.s2s ? "\n" + guidedLiveInstructions : "") + (omitTranscript ? '\nPer questa richiesta il formato contiene solo action e text: NON generare transcript. La trascrizione fornita è già riconosciuta e viene conservata dal sistema senza riscritture; rispondi a quelle parole e agli allegati. Per opening/visualOnly non ci sono nuove parole dell’interlocutore.' : '') + (attempt > 0 ? '\nCorreggi la decisione precedente: con action=speak serve text non vuoto. Usa la trascrizione riconosciuta senza inventare parole mancanti. Correzione richiesta: ' + repairIssue : '') + '\nConfigurazione autorizzata dall’utente:\n' + JSON.stringify({ background: request.background, persona: request.persona, profile: request.profile }) + '\nVincolo finale di ruolo: text è la battuta dell’utente umano descritto nel background, mai la risposta del software NEB. Non correggere spontaneamente il nome e non inventare esperienze. ' + genderRule(request.speaker) + '\n' + liveLanguageInstruction(request.profile.language) },
           { role: 'user', content: userContent.length > 1 ? userContent : JSON.stringify(context) }
         ] }, attempt > 0 ? 'repair' : 'decision', speechStream(omitTranscript, suppliedTranscript))
       if (spoken.length) return spokenDecision(blocked ? 'Risposta fermata dopo le frasi già pronunciate: il resto non ha superato i controlli di identità o lingua.' : 'Decisione Qwen ricevuta in streaming.')

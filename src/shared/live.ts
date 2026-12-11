@@ -19,6 +19,14 @@ export interface LiveProfile {
   language: 'auto' | 'it' | 'en' | 'ar'
   tone: 'professional' | 'conversational'
 }
+
+export const ZARA_INTERVIEW_PROFILE: Readonly<LiveProfile> = {
+  id: 'zara-interview',
+  name: 'Zara · Full-Stack e AI Coding',
+  context: 'Colloquio tecnico Full-Stack Developer / AI Coding Expert. Ambiti: sviluppo web, API e sistemi distribuiti, SQL, debugging in produzione, revisione di codice e valutazione di output AI. Collega ogni domanda ai fatti pertinenti del background e agli eventuali materiali del turno.',
+  language: 'auto',
+  tone: 'professional'
+}
 export interface LiveLimits { durationMinutes: number; maxTurns: number; maxCostUsd: number }
 export const DEFAULT_LIVE_LIMITS: LiveLimits = { durationMinutes: 20, maxTurns: 40, maxCostUsd: 1 }
 /** The voice NEB speaks with this session: grammatical gender and whether it renders <sigh>-style tags. */

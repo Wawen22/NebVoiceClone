@@ -641,6 +641,14 @@ describe('NEB Live free conversation', () => {
     expect(failed.requests[0].heardBefore).toBeUndefined(); expect(failed.requests[0].audioPcm!.length).toBeGreaterThan(140 * 3200)
   })
 
+  it('sends short spoken tails after a transcribed chunk', async () => {
+    const h = setup({ transcribe: true }); h.controller.start(config, false)
+    h.feed(125, true); h.feed(3); h.feed(3, true); h.feed(15)
+    h.transcribed[0].resolve({ ...decision(), action: 'wait', text: '', transcript: 'You would add an index.' }); await settle()
+    expect(h.requests[0]).toMatchObject({ heardBefore: 'You would add an index.' })
+    expect(h.requests[0].audioPcm).toHaveLength(6 * 3200)
+  })
+
   it('records when NEB stops speaking and freezes the clock while paused', async () => {
     const h = setup(); h.controller.start(config, true)
     h.replies[0].resolve({ ...decision(), transcript: '' }); await settle(); h.feed(3); h.plays[0].start(); h.jump(2000); h.plays[0].done.resolve(); await settle()
@@ -806,6 +814,26 @@ describe('NEB Live streamed replies', () => {
     expect(h.plays[0].signal.aborted).toBe(true)
     h.texts[0]({ segment: 'Frase obsoleta.' })
     expect(h.plays[0].segments).toEqual(['Una risposta iniziale.'])
+  })
+
+  it('revisits the buffered question if an isolated audio peak blocks the start of playback', async () => {
+    const h = streaming(); h.controller.start(config, false); h.feed(10, true); h.feed(15)
+    h.texts[0]({ transcript: 'Come affronti il debugging?' })
+    h.texts[0]({ segment: 'Partirei dai log.' }); await settle()
+    h.feed(1, true)
+    expect(h.plays[0].start()).toBe(false)
+    expect(h.plays[0].signal.aborted).toBe(true)
+    h.feed(15)
+    expect(h.replies).toHaveLength(2)
+    h.texts[1]({ transcript: 'Come affronti il debugging?' })
+    expect(h.plays[0].start()).toBe(false)
+    expect(h.controller.snapshot.history.map(item => item.text)).toEqual(['Come affronti il debugging?'])
+    h.texts[1]({ segment: 'Partirei dal piano di esecuzione.' }); await settle()
+    h.feed(1, true)
+    expect(h.plays[1].start()).toBe(false)
+    h.feed(30)
+    expect(h.replies).toHaveLength(2)
+    expect(h.controller.canRespond).toBe(true)
   })
 
   it('measures a repaired reply that streams without a transcript event, keeping the question first', async () => {

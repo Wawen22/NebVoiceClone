@@ -49,6 +49,7 @@ export class LiveController {
   private phaseAt = 0
   private remoteTurnId: string | null = null
   private voiceRetries = 0
+  private playbackRequeued = false
   private lastPacketAt = 0
   private lastPublishAt = 0
   private frames: Uint8Array[] = []
@@ -282,6 +283,7 @@ export class LiveController {
       if (!this.frames.length) { this.frames = this.preRoll.map((frame) => Uint8Array.from(frame)); this.bytes = this.frames.reduce((n, frame) => n + frame.length, 0) }
       if (this.voiceFrames >= 2) {
         this.waitingAt = null; this.waitRechecked = false
+        this.playbackRequeued = false
         this.voiceVersion++
         // A typed line is not a proposal to withdraw: it starts over the other speaker on purpose.
         if (!this.floorTaken && ['thinking', 'ready', 'preparing-voice'].includes(this.snapshot.phase)) {
@@ -417,8 +419,8 @@ export class LiveController {
         if (texts.some((text) => text === null)) { pcm = this.pendingAudio(); this.log('transcription', 'Trascrizione a pezzi non riuscita: invio l’intervento completo.') }
         else {
           heardBefore = texts.filter(Boolean).join(' ')
-          // Under half a second of speech after the last piece: the words are already all known.
-          textOnly = Boolean(heardBefore) && tailVoiced < 5
+          // A short confirmation or follow-up can fit in two audio packets.
+          textOnly = Boolean(heardBefore) && tailVoiced < 2
         }
       }
       const source = opening ? { opening: true } : visualOnly ? { visualOnly: true } : textOnly ? { transcript: heardBefore } : { audioPcm: pcm, ...(heardBefore ? { heardBefore } : {}) }
@@ -496,7 +498,16 @@ export class LiveController {
     this.log('voice-preparing', 'Avvio generazione della voce.', { responseId })
     const onStarted = (): boolean => {
       if (token !== this.serial || operation.signal.aborted || !this.active) return false
-      if (!manual && !this.floorTaken && this.audioMs - this.lastVoiceMs < this.options.silenceMs) { this.cancel(); this.phase('listening', 'L’interlocutore sta parlando · attendo.'); return false }
+      if (!manual && !this.floorTaken && this.audioMs - this.lastVoiceMs < this.options.silenceMs) {
+        // A single packet can veto playback before capture confirms a new speech version.
+        if (answersSpeech && this.voiceVersion > 0 && !this.playbackRequeued) {
+          this.analyzedVersion = this.voiceVersion - 1
+          this.playbackRequeued = true
+        }
+        this.cancel()
+        this.phase('listening', 'Attendo la fine del parlato · domanda conservata.')
+        return false
+      }
       this.playing = this.addHistory('neb', text(), manual)
       this.snapshot.turns++
       const playbackAt = this.dependencies.now()
@@ -599,7 +610,7 @@ export class LiveController {
     if (this.playing) { this.markEnded(); this.snapshot.history = this.snapshot.history.map((item) => item.id === this.playing?.id ? { ...item, partial: true } : item); this.log('partial', 'Intervento NEB interrotto; testo pronunciato solo in parte.'); this.playing = null }
     this.proposal = null; this.snapshot.nextText = ''; this.floorTaken = false
   }
-  private resetAudio(): void { this.chunks = []; this.chunkedBytes = 0; this.voicedSinceChunk = 0; this.remoteTurnId = null; this.frames = []; this.bytes = 0; this.preRoll = []; this.audioMs = 0; this.voiceFrames = 0; this.lastVoiceMs = -Infinity; this.lastSpeechAt = null; this.voiceVersion = 0; this.analyzedVersion = 0; this.trailingFrames = 0; this.waitingAt = null; this.waitRechecked = false; this.retryableAudio = false }
+  private resetAudio(): void { this.chunks = []; this.chunkedBytes = 0; this.voicedSinceChunk = 0; this.remoteTurnId = null; this.frames = []; this.bytes = 0; this.preRoll = []; this.audioMs = 0; this.voiceFrames = 0; this.lastVoiceMs = -Infinity; this.lastSpeechAt = null; this.voiceVersion = 0; this.analyzedVersion = 0; this.trailingFrames = 0; this.waitingAt = null; this.waitRechecked = false; this.retryableAudio = false; this.playbackRequeued = false }
   private phase(phase: LivePhase, message: string): void {
     if (phase === 'paused' || phase === 'stopped' || phase === 'completed') this.snapshot.stoppedAt ??= this.dependencies.now()
     else if (phase !== 'idle') this.snapshot.stoppedAt = null

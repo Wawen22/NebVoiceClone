@@ -213,12 +213,16 @@ export class SimliClient {
     const panel = page.locator('.neb-live-timings')
     await panel.locator('summary').first().click()
     await panel.getByText('Nessun turno misurato', { exact: true }).waitFor()
+    await page.locator('#neb-live-profile').selectOption({ label: 'Zara · Full-Stack e AI Coding' })
     await start.click()
     for (let count = 1; count <= 3; count++) {
       await page.evaluate(() => fixture.voice(3))
       await page.waitForFunction(expected => document.querySelectorAll('.neb-live-timing-table tbody tr').length === expected, count)
       await page.waitForFunction(() => document.querySelector('.neb-live-state')?.textContent.includes('In ascolto'))
     }
+    assert.equal(await page.evaluate(() => fixture.saved.at(-1).selectedProfileId), 'zara-interview')
+    assert.equal(await page.evaluate(() => fixture.saved.at(-1).profiles.filter(({ id }) => id === 'zara-interview').length), 1)
+    assert.equal(await page.evaluate(() => fixture.liveRequests[0].profile.id), 'zara-interview')
     const latest = panel.locator('tbody tr').first()
     assert.match(await latest.innerText(), fishMode ? /Fish/ : /Gemini/)
     await latest.getByText('Dettagli', { exact: true }).click()

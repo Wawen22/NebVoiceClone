@@ -65,6 +65,15 @@ le risposte personali; il modello riceve istruzioni di non inventare esperienze,
 certificazioni, metriche o livelli di competenza. Queste istruzioni non garantiscono
 l'accuratezza di ogni risposta: controlla il transcript nelle prime prove.
 
+### Colloquio con Zara
+
+In **NEB Live → Libera → Profilo**, seleziona **Zara · Full-Stack e AI Coding**.
+Alla prima selezione il profilo diventa modificabile da **Configura → Profilo**
+e si salva all'avvio come gli altri. La lingua segue l'interlocutore, a meno che
+tu scelga una lingua esplicita. Le risposte partono dal punto richiesto e usano
+la cronologia per i follow-up. Per domande sulle esperienze, gli episodi e i
+risultati personali vengono dal background salvato.
+
 ## Screenshot e snippet durante la conversazione
 
 La barra **Contesto** sopra la chat permette di aggiungere materiale anche mentre
