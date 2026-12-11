@@ -210,6 +210,7 @@ export class SimliClient {
     await runReviewSmoke(page)
     assert.deepEqual(errors, [])
   } else if (timingOnly) {
+    assert.equal(await page.getByRole('button', { name: 'S2S guidato', exact: true }).count(), 0, 'guided S2S is disabled in the default build')
     const panel = page.locator('.neb-live-timings')
     await panel.locator('summary').first().click()
     await panel.getByText('Nessun turno misurato', { exact: true }).waitFor()

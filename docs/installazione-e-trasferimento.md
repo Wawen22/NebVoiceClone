@@ -1,14 +1,16 @@
-# Installazione e trasferimento — NEB Voice Console 0.3.19
+# Installazione e trasferimento — NEB Voice Console 0.3.20
 
 ## Installazione su Windows
 
-Esegui `NEB-Voice-Console-Setup-0.3.19.exe` su Windows x64 e segui la procedura. Sono inclusi Electron e le dipendenze: non servono Node.js, npm, WSL o il repository. Avvia dal collegamento sul desktop o dal menu Start.
+Esegui `NEB-Voice-Console-Setup-0.3.20.exe` su Windows x64 e segui la procedura. L’installer include Electron e le dipendenze. Avvia dal collegamento sul desktop o dal menu Start.
 
 L'installer non contiene chiavi API, registrazioni personali o impostazioni. Non è firmato con un certificato di distribuzione; Windows può mostrare un avviso di autore sconosciuto.
 
 ## Aggiornare da una versione precedente
 
 Chiudi NEB ed esegui il nuovo installer: impostazioni, chiavi e voci in `%APPDATA%\neb-voice-console` restano. Se arrivi dalla 0.3.6 o precedente, l'installer aggiorna anche l'estensione del browser: dopo l'installazione apri `edge://extensions` o `chrome://extensions` e premi **Ricarica** sull'estensione NEB. Se l'estensione è caricata da un'altra cartella, caricala da `resources\browser-extension` dell'installazione e salva di nuovo il suo ID in NEB Live.
+
+La 0.3.20 include il profilo **Zara · Full-Stack e AI Coding** e migliora la gestione dell’audio nei turni brevi. NEB Live apre direttamente **Conversazione**. La modalità **S2S guidato** è disabilitata nell’installazione standard.
 
 Novità della 0.3.19: l'estensione del browser (1.2.3) ha un ID fisso, `fnikhbndjnnjmgenicenaeeelgnnilea`, uguale in ogni cartella, browser e PC, e NEB lo inserisce da solo. Dopo l'installazione rimuovi l'estensione NEB da `edge://extensions` (o `chrome://extensions`), caricala di nuovo da `resources\browser-extension` e premi **Salva host** in NEB.
 

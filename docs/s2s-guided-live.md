@@ -1,5 +1,7 @@
 # S2S guidato in NEB Live
 
+Dalla 0.3.20 la modalità **S2S guidato** è disabilitata nella build standard. Per verificarla in sviluppo, imposta `VITE_NEB_GUIDED_S2S=1` prima della build e usa `NEB_REVIEW_SMOKE=1` per lo smoke test dedicato.
+
 Apri **Live → S2S guidato** per preparare uno scenario, svolgere due conversazioni comparabili con Model A e Model B e richiedere un'analisi delle evidenze. NEB interpreta l'utente della task; la voce della scheda browser è il modello valutato. Il percorso resta nella sezione Live e usa gli stessi controlli di configurazione audio.
 
 ## Preparazione su Windows

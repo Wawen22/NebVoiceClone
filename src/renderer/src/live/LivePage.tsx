@@ -29,6 +29,8 @@ interface LivePageProps {
   onOpenDiagnostics?: () => void
 }
 
+const guidedS2SEnabled = import.meta.env.VITE_NEB_GUIDED_S2S === '1'
+
 // Preserve an unsaved draft when navigating to another section of the app.
 let draftCache: { config: LiveConfig; saved: string } | null = null
 
@@ -243,7 +245,7 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
   }}>
     <header className="neb-live-heading">
       <div className="neb-live-title"><h2>{guided ? 'S2S guidato' : 'Conversazione'}</h2></div>
-      <div className="s2s-mode-switch" role="group" aria-label="Modalità conversazione"><button aria-pressed={!guided} disabled={live.locked} onClick={() => setGuided(false)}>Libera</button><button aria-pressed={guided} disabled={live.locked} onClick={() => setGuided(true)}>S2S guidato</button></div>
+      {guidedS2SEnabled && <div className="s2s-mode-switch" role="group" aria-label="Modalità conversazione"><button aria-pressed={!guided} disabled={live.locked} onClick={() => setGuided(false)}>Libera</button><button aria-pressed={guided} disabled={live.locked} onClick={() => setGuided(true)}>S2S guidato</button></div>}
       <div className="neb-live-heading-actions">
         {onOpenDiagnostics && <button type="button" className="secondary-button neb-live-diagnostics" onClick={onOpenDiagnostics}>Verifica sessione</button>}
         <span className={`neb-live-state neb-live-state-${live.snapshot.phase}`}><span className="status-dot" />{phaseLabels[live.snapshot.phase]}</span>
@@ -253,7 +255,7 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
     </header>
 
     <div className={`neb-live-workspace ${configOpen ? 'with-config' : ''} ${guided ? 's2s-guided-layout' : ''}`}>
-      <S2SWorkspace live={live} config={config} canStart={canStart} prerequisites={prerequisites} visible={guided} silenceMs={silenceMs} onConfigure={showAudio} />
+      {guidedS2SEnabled && <S2SWorkspace live={live} config={config} canStart={canStart} prerequisites={prerequisites} visible={guided} silenceMs={silenceMs} onConfigure={showAudio} />}
       <section className="neb-live-session" aria-label="Conversazione live" hidden={guided}>
         <div className="neb-live-toolbar">
           <label className="neb-live-profile-select" htmlFor="neb-live-profile"><span>Profilo</span><select id="neb-live-profile" value={profile?.id ?? ''} disabled={locked || loading || !config} onChange={(event) => selectProfile(event.target.value)}>
