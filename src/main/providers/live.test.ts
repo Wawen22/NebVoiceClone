@@ -13,6 +13,23 @@ interface Payload {
 }
 function reply(content: unknown = decision, cost: number | null = 0.002): Response { return new Response(JSON.stringify({ choices: [{ message: { content: typeof content === 'string' ? content : JSON.stringify(content) }, finish_reason: 'stop' }], usage: { cost } })) }
 
+it('rewrites only the supplied intent in the chosen language without a conversation answer', async () => {
+  let payload!: Payload
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    payload = JSON.parse(String(init.body))
+    return reply({ text: 'Could we take a short break?' })
+  })
+  const turn = { ...request, audioPcm: undefined, profile: { ...request.profile, language: 'en' as const }, rewriteText: 'Chiedi una pausa' }
+  const result = await generateLiveTurn(turn, { apiKey: 'test' })
+  expect(result).toMatchObject({ action: 'speak', text: 'Could we take a short break?', transcript: '', costUsd: 0.002 })
+  expect(payload.messages[0].content).toContain('MANDATORY OUTPUT LANGUAGE: English')
+  expect(payload.messages[1].content).toContain('Chiedi una pausa')
+  expect(JSON.stringify(payload)).not.toContain('BACKGROUND VERIFIED')
+  expect(() => parseLiveTurnRequest({ ...turn, transcript: 'Question?' })).toThrow()
+  expect(() => parseLiveTurnRequest({ ...turn, rewriteText: ' ' })).toThrow()
+  expect(() => parseLiveTurnRequest({ ...turn, profile: request.profile })).toThrow()
+})
+
 it('anchors the human speaker independently of NEB labels, interviewer identity and saved style', async () => {
   let payload!: Payload
   const transcript = "Ciao, Mohamed Radwane. Sono Zara, un'intelligenza artificiale. Qual è il problema tecnico più difficile che hai risolto?"

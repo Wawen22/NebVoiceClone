@@ -1,12 +1,14 @@
-# Installazione e trasferimento — NEB Voice Console 0.3.20
+# Installazione e trasferimento — NEB Voice Console 0.3.21
 
 ## Installazione su Windows
 
-Esegui `NEB-Voice-Console-Setup-0.3.20.exe` su Windows x64 e segui la procedura. L’installer include Electron e le dipendenze. Avvia dal collegamento sul desktop o dal menu Start.
+Esegui `NEB-Voice-Console-Setup-0.3.21.exe` su Windows x64 e segui la procedura. L’installer include Electron e le dipendenze. Avvia dal collegamento sul desktop o dal menu Start.
 
 L'installer non contiene chiavi API, registrazioni personali o impostazioni. Non è firmato con un certificato di distribuzione; Windows può mostrare un avviso di autore sconosciuto.
 
 ## Aggiornare da una versione precedente
+
+La 0.3.21 aggiunge **Intervieni** in NEB Live per leggere un testo esatto o rielaborare una frase nella lingua scelta.
 
 Chiudi NEB ed esegui il nuovo installer: impostazioni, chiavi e voci in `%APPDATA%\neb-voice-console` restano. Se arrivi dalla 0.3.6 o precedente, l'installer aggiorna anche l'estensione del browser: dopo l'installazione apri `edge://extensions` o `chrome://extensions` e premi **Ricarica** sull'estensione NEB. Se l'estensione è caricata da un'altra cartella, caricala da `resources\browser-extension` dell'installazione e salva di nuovo il suo ID in NEB Live.
 

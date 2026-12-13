@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AudioLines, Check, ChevronRight, Download, FolderOpen, Headphones, Mic, Pause, Play, Plus, RefreshCw, Save, Settings2, Square, Trash2, X } from 'lucide-react'
+import { AudioLines, Check, ChevronRight, Download, FolderOpen, Headphones, Keyboard, Mic, Pause, Play, Plus, RefreshCw, Save, Settings2, Square, Trash2, X } from 'lucide-react'
 import type { AppSettings } from '../../../shared/contracts'
 import { DEFAULT_LIVE_LIMITS, ZARA_INTERVIEW_PROFILE, parseLiveLimits, type LiveConfig, type LiveLimits, type LiveProfile } from '../../../shared/live'
 import { NEB_EXTENSION_ID, type OutlierSetup } from '../../../shared/outlier'
@@ -9,6 +9,7 @@ import { LiveTranscript, liveTimestamp } from './LiveTranscript'
 import { SpeakingIndicator } from './SpeakingIndicator'
 import { LiveTimingPanel } from './LiveTimingPanel'
 import { LiveMaterials } from './LiveMaterials'
+import { ManualTurnDialog } from './ManualTurnDialog'
 import { DEFAULT_LIVE_OPTIONS } from './controller'
 import { S2SWorkspace } from './S2SWorkspace'
 import { LIVE_TOGGLE_SHORTCUT_LABEL, liveToggleAction } from './liveShortcut'
@@ -243,6 +244,7 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
     event.preventDefault(); setActionError('')
     void live.importImage(file).catch((reason: unknown) => { if (mounted.current) setActionError(errorMessage(reason)) })
   }}>
+    {live.snapshot.composing && <ManualTurnDialog live={live} language={profile?.language ?? 'auto'} />}
     <header className="neb-live-heading">
       <div className="neb-live-title"><h2>{guided ? 'S2S guidato' : 'Conversazione'}</h2></div>
       {guidedS2SEnabled && <div className="s2s-mode-switch" role="group" aria-label="Modalità conversazione"><button aria-pressed={!guided} disabled={live.locked} onClick={() => setGuided(false)}>Libera</button><button aria-pressed={guided} disabled={live.locked} onClick={() => setGuided(true)}>S2S guidato</button></div>}
@@ -283,6 +285,7 @@ export function LivePage({ live, settings, outputs, onUpdate, onRefreshOutputs, 
           <div className="neb-live-controls">
             {!live.active && live.snapshot.phase !== 'paused' && <button type="button" className="primary-button neb-live-start" disabled={!canStart} onClick={() => void start()} title={toggleShortcutAvailable ? `Avvia conversazione (${LIVE_TOGGLE_SHORTCUT_LABEL})` : undefined}><Play size={16} />{live.starting ? 'Avvio…' : 'Avvia conversazione'}</button>}
             {live.active && <><button type="button" className="secondary-button" onClick={live.pause}><Pause size={15} />Pausa</button><button type="button" className="secondary-button" onClick={() => { setTakeover(true); live.pause() }}><Mic size={15} />Prendi controllo</button></>}
+            {live.active && <button type="button" className="secondary-button" onClick={live.beginManual} aria-haspopup="dialog" title="Interrompi NEB e scrivi la battuta di questo turno"><Keyboard size={16} />Intervieni</button>}
             {live.active && live.snapshot.phase !== 'speaking' && <button type="button" className="secondary-button" disabled={!live.canRespond || !captureReady} onClick={live.respondNow} title="Risponde subito a domanda e allegati, anche se l’interlocutore sta ancora parlando"><Play size={15} />Rispondi ora</button>}
             {live.snapshot.phase === 'paused' && <button type="button" className="primary-button neb-live-start" disabled={!canResume} onClick={() => { setTakeover(false); live.resume() }}><Play size={15} />Riprendi ascolto</button>}
             {live.locked && <button type="button" className="secondary-button neb-live-stop" onClick={live.stop}><Square size={15} />Stop</button>}

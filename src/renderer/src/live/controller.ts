@@ -1,4 +1,5 @@
 import { agreeFirstPerson } from '../../../shared/liveGender'
+import type { LiveProfile, RewriteLanguage } from '../../../shared/live'
 import { DEFAULT_LIVE_LIMITS, MAX_LIVE_AUDIO_BYTES, liveReasoningTimeoutMs, parseLiveConfig, parseLiveLimits, type LiveLimits, type LiveConfig, type LiveDecision, type LiveHistoryItem, type LiveTextEvent, type LiveTurnRequest } from '../../../shared/live'
 import { parseLiveMaterials, type LiveMaterial } from '../../../shared/liveMaterials'
 import type { SpeechTimingMetadata } from '../../../shared/speechMetrics'
@@ -14,6 +15,7 @@ export interface LiveUtterance extends LiveHistoryItem { id: string; atMs: numbe
 export interface LiveLog { atMs: number; kind: string; text: string; costUsd?: number | null; qwenMs?: number; qwenSteps?: LiveDecision['qwenSteps']; durationMs?: number; providerId?: SpeechTimingMetadata['providerId']; modelId?: string; ttsEstimatedCostUsd?: number | null; responseId?: string; turnNumber?: number; breakdown?: TimingBreakdown | null }
 export type LiveTimingRecorder = (kind: 'voice-first-chunk' | 'voice-generation', durationMs: number, metadata?: SpeechTimingMetadata) => void
 export interface LiveSnapshot {
+  composing?: boolean
   phase: LivePhase; message: string; turns: number; costUsd: number; costKnown: boolean; level: number; nextText: string
   history: LiveUtterance[]; log: LiveLog[]; startedAt: number
   /** When the session last stopped being active (pause, end), so a pause before Termina is not conversation time. */
@@ -26,7 +28,7 @@ const CHUNK_BYTES = 12 * 32000
 interface Dependencies {
   now(): number
   decide(request: LiveTurnRequest, signal: AbortSignal, onText: (event: LiveTextEvent) => void): Promise<LiveDecision>
-  speak(text: string, signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder): Promise<void>
+  speak(text: string, signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder, language?: LiveProfile['language']): Promise<void>
   /** Speaks a reply while it is still being written; without it NEB waits for the complete decision. */
   speakSegments?(segments: AsyncIterable<string>, signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder): Promise<void>
   /** Transcription beside the live turn (never cancelling it); without it long replies are sent whole. */
@@ -104,15 +106,64 @@ export class LiveController {
     void this.reason(false, true, !(this.voiceVersion > 0 && this.bytes > 0), interrupting)
   }
 
+  beginManual(): void {
+    if (!this.active || this.snapshot.composing || this.closing || !this.withinLimits()) return
+    // Let cancellation resume an unanswered question. Never restart a line already heard.
+    if (['thinking', 'ready', 'preparing-voice'].includes(this.snapshot.phase) && this.voiceVersion > 0) {
+      this.analyzedVersion = this.voiceVersion - 1
+    }
+    this.cancel()
+    this.snapshot.composing = true
+    this.phase('listening', 'Intervento manuale · risposte automatiche sospese.')
+  }
+
+  cancelManual(): void {
+    if (!this.snapshot.composing) return
+    this.cancel()
+    this.phase('listening', 'Ascolto l’interlocutore.')
+  }
+
+  async submitManual(value: string, language?: RewriteLanguage): Promise<void> {
+    if (!this.snapshot.composing || this.operation || !this.withinLimits()) return
+    if (!value.trim() || value.length > 4000) throw new Error('Scrivi da 1 a 4000 caratteri.')
+    if (!language) {
+      this.sayNow(value, 'auto')
+      return
+    }
+    const operation = new AbortController()
+    this.operation = operation
+    const session = this.session
+    try {
+      const result = await this.dependencies.decide({
+        requestId: `live-${session}-rewrite-${++this.serial}`, rewriteText: value,
+        profile: { ...this.profile, language }, speaker: this.config.speaker,
+        history: this.snapshot.history.slice(-6).map(({ role, text, partial }) => ({ role, text, partial })),
+        background: '', persona: ''
+      }, operation.signal, () => undefined)
+      if (session !== this.session) return
+      this.addCost(result)
+      if (result.costUsd === null) this.snapshot.costKnown = false
+      this.log('rewrite', 'Rielaborazione intervento manuale.', { costUsd: result.costUsd, qwenMs: result.qwenMs })
+      this.publish()
+      if (operation.signal.aborted || !this.withinLimits()) return
+      if (result.action !== 'speak' || !result.text.trim() || result.text.length > 4000) {
+        throw new Error(result.reason || 'Rielaborazione non riuscita. Riprova.')
+      }
+      this.sayNow(result.text, language)
+    } finally {
+      if (this.operation === operation) this.operation = null
+    }
+  }
+
   /**
    * Speaks the user's own words now, even over the other speaker, and drops any reply in preparation.
    * What the other side said before the cut is transcribed in parallel and placed before the line.
    */
-  sayNow(value: string): void {
+  sayNow(value: string, turnLanguage?: LiveProfile['language']): void {
     const typed = value.trim()
     if (!this.active || this.closing || !typed || typed.length > 4000) return
     const language = this.profile.language
-    const text = language === 'en' || language === 'ar' ? typed : agreeFirstPerson(typed, this.config.speaker?.gender)
+    const text = turnLanguage ? value : language === 'en' || language === 'ar' ? typed : agreeFirstPerson(typed, this.config.speaker?.gender)
     const heard = this.voiceVersion > 0 && this.bytes > 0 ? this.pendingAudio() : null
     const shownId = this.remoteTurnId, cut = this.audioMs - this.lastVoiceMs < this.options.silenceMs
     this.cancel()
@@ -122,7 +173,7 @@ export class LiveController {
     const operation = new AbortController(); this.operation = operation
     this.voiceRetries = 0; this.proposal = decision; this.decisionTiming = null; this.floorTaken = true
     const at = Math.max(0, this.dependencies.now() - this.snapshot.startedAt)
-    void this.voice({ decision }, token, operation, false, true)
+    void this.voice({ decision }, token, operation, false, true, turnLanguage)
     if (heard) void this.transcribeBefore(heard, text, shownId, at, cut)
   }
 
@@ -131,7 +182,9 @@ export class LiveController {
     const session = this.session
     const history = this.snapshot.history.filter((item) => item.id !== shownId).slice(-60).map(({ role, text, partial }) => ({ role, text, ...(partial ? { partial: true } : {}) }))
     try {
-      const result = await this.dependencies.decide({ requestId: `live-${session}-manual-${this.serial}`, profile: { ...this.profile }, background: this.config.background, persona: this.config.persona,
+      const result = this.dependencies.transcribe
+        ? await this.transcribeAudio(this.transcriptionRequest(pcm, 'manual'))
+        : await this.dependencies.decide({ requestId: `live-${session}-manual-${this.serial}`, profile: { ...this.profile }, background: this.config.background, persona: this.config.persona,
         ...(this.config.speaker ? { speaker: { ...this.config.speaker } } : {}), history, audioPcm: pcm, manualText: text }, new AbortController().signal, () => undefined)
       if (session !== this.session) return
       if (typeof result.costUsd === 'number' && Number.isFinite(result.costUsd) && result.costUsd >= 0) this.snapshot.costUsd += result.costUsd
@@ -317,6 +370,7 @@ export class LiveController {
     if (now - this.lastPacketAt > 5000) { this.pause('Flusso audio assente da 5 secondi: riavvia l’ascolto della scheda.', true); return }
     // A short delivery gap is neither a disconnect nor observed end-of-turn silence.
     if (now - this.lastPacketAt > 1500) return
+    if (this.snapshot.composing) return
     if (this.snapshot.phase === 'thinking' && now - this.phaseAt >= this.reasoningTimeoutMs) { this.recoverReason(`Qwen non ha risposto entro ${this.reasoningTimeoutMs / 1000} secondi.`); return }
     if (this.snapshot.phase === 'preparing-voice' && now - this.phaseAt >= this.options.responseTimeoutMs) {
       const pending = this.proposal
@@ -486,7 +540,7 @@ export class LiveController {
     await this.voice({ decision }, token, operation, decision.transcript.trim().length > 0)
   }
 
-  private async voice(content: { decision: LiveDecision } | { stream: LiveSegmentQueue }, token: number, operation: AbortController, answersSpeech: boolean, manual = false): Promise<void> {
+  private async voice(content: { decision: LiveDecision } | { stream: LiveSegmentQueue }, token: number, operation: AbortController, answersSpeech: boolean, manual = false, turnLanguage?: LiveProfile['language']): Promise<void> {
     const session = this.session
     const responseId = `response-${session}-${token}`
     const decisionTiming = this.decisionTiming
@@ -523,7 +577,7 @@ export class LiveController {
       if (session === this.session && token === this.serial && !operation.signal.aborted) this.recordTiming(kind, durationMs, metadata, responseId)
     }
     try {
-      if ('decision' in content) await this.dependencies.speak(content.decision.text, operation.signal, onStarted, timing)
+      if ('decision' in content) await this.dependencies.speak(content.decision.text, operation.signal, onStarted, timing, turnLanguage)
       else await this.dependencies.speakSegments!(content.stream, operation.signal, onStarted, timing)
       if (token !== this.serial || operation.signal.aborted) return
       this.updatePlaying(text()); this.markEnded()
@@ -605,6 +659,7 @@ export class LiveController {
     return item
   }
   private cancel(): void {
+    delete this.snapshot.composing
     this.serial++; this.operation?.abort(); this.operation = null
     this.stream?.close(); this.stream = null
     if (this.playing) { this.markEnded(); this.snapshot.history = this.snapshot.history.map((item) => item.id === this.playing?.id ? { ...item, partial: true } : item); this.log('partial', 'Intervento NEB interrotto; testo pronunciato solo in parte.'); this.playing = null }

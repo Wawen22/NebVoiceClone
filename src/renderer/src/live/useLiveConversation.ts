@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AppSettings } from '../../../shared/contracts'
-import type { LiveConfig, LiveLimits, LiveProfile } from '../../../shared/live'
+import type { LiveConfig, LiveLimits, LiveProfile, RewriteLanguage } from '../../../shared/live'
 import { MAX_LIVE_IMAGE_FILE_BYTES, type LiveImageData } from '../../../shared/liveMaterials'
 import { sameTarget, type BrowserTarget } from '../../../shared/outlier'
 import type { S2SAudioStatus } from '../../../shared/s2s'
@@ -48,14 +48,14 @@ export function useLiveConversation(args: Arguments) {
       finally { signal.removeEventListener('abort', abort) }
     },
     transcribe: (request, signal) => { signal.throwIfAborted(); return window.neb.transcribeLiveAudio(request) },
-    speak: (text, signal, onStarted, timing) => speakSegments([text], signal, onStarted, timing),
+    speak: (text, signal, onStarted, timing, language) => speakSegments([text], signal, onStarted, timing, language),
     speakSegments: (segments, signal, onStarted, timing) => speakSegments(segments, signal, onStarted, timing)
   }))
   /** One output stream per reply; each segment is synthesized as soon as the previous one is generated. */
-  async function speakSegments(segments: AsyncIterable<string> | string[], signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder): Promise<void> {
+  async function speakSegments(segments: AsyncIterable<string> | string[], signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder, turnLanguage?: LiveProfile['language']): Promise<void> {
     const settings = session.current?.settings
     if (!settings) throw new Error('Sessione vocale non disponibile.')
-    const language = session.current?.language
+    const language = turnLanguage ?? session.current?.language
     const localEngine = new BrowserAudioEngine({ scheduled: () => undefined, suspended: () => controller.pause('Audio NEB sospeso: verifica l’uscita prima di riprendere.') }, { retainRecording: false })
     const engine = latest.current.avatar ? new AvatarAudioEngine(localEngine, latest.current.avatar, false, true) : localEngine
     engine.setVolume(settings.outputVolume)
@@ -63,7 +63,7 @@ export function useLiveConversation(args: Arguments) {
     const stats: { metadata: SpeechTimingMetadata | null; generationMs: number; costUsd: number | null } = { metadata: null, generationMs: 0, costUsd: 0 }
     const requests = (async function* () {
       for await (const text of segments) {
-        const request = buildLiveSpeechRequest(settings, text, language)
+        const request = buildLiveSpeechRequest(settings, text, language, turnLanguage === 'auto')
         stats.metadata ??= speechTimingMetadata(request)
         yield request
       }
@@ -204,6 +204,12 @@ export function useLiveConversation(args: Arguments) {
     finally { if (!startup.current.pending) setStarting(false) }
   }
   function stop(): void { startup.current.cancel(); setStarting(false); setError(''); controller.stop(); unlockSpeech(); latest.current.avatar?.endLive() }
+  async function submitManual(text: string, language?: RewriteLanguage): Promise<void> {
+    if (!latest.current.available || latest.current.otherBusy()) throw new Error(latest.current.unavailableReason || 'Un’altra operazione è in corso.')
+    const status = requireCapture()
+    if (!session.current || status.captureId !== session.current.capture.captureId || !sameSource(session.current.capture.target, status.target)) throw new Error('Verifica il collegamento della scheda.')
+    await controller.submitManual(text, language)
+  }
   /** Returns false when the line could not be sent, so the typed text stays in the field. */
   function sayNow(text: string): boolean {
     setError('')
@@ -248,6 +254,7 @@ export function useLiveConversation(args: Arguments) {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   return { snapshot, audioStatus, receiving, error, starting, unavailableReason: args.unavailableReason, locked: controller.locked || starting, active: controller.active,
+    beginManual: () => controller.beginManual(), cancelManual: () => controller.cancelManual(), submitManual,
     sessionLimits: controller.limits, getSnapshot: () => controller.snapshot, canRespond: controller.canRespond, isLocked: () => controller.locked || startup.current.pending, start, pause: () => { controller.pause(); latest.current.avatar?.disconnect() }, resume, respondNow, sayNow, finishAfterReply: () => controller.finishAfterReply(), stop, newConversation, applyLimits, exportLog,
     captureSource: (id: string) => addImage(() => window.neb.captureLiveSource(id)), pasteImage: () => addImage(() => window.neb.readLiveClipboardImage()), importImage, addSnippet, removeMaterial: (id: string) => controller.removeMaterial(id) }
 }

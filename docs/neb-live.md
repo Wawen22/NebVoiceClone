@@ -112,6 +112,13 @@ JSON include il testo degli snippet e i metadati delle immagini, senza i loro by
 
 ## Controlli e limiti
 
+Durante una conversazione, premi **Intervieni** per interrompere la risposta e scrivere una battuta. NEB continua ad ascoltare e sospende le risposte automatiche finché la finestra è aperta.
+
+- **Testo esatto** invia direttamente il testo alla voce selezionata.
+- **Rielabora** usa Qwen tramite OpenRouter per riformulare la tua indicazione in italiano, inglese o arabo. La richiesta include fino a sei interventi recenti. Il costo rientra nel budget della conversazione.
+
+Premi **Ctrl+Invio** o il pulsante di pronuncia per parlare subito. La lingua scelta vale per questo turno. **Esc** annulla l'intervento e riattiva le risposte automatiche. Il testo pronunciato compare nella cronologia.
+
 - **Configura → Dettagli → Limiti della conversazione** permette di impostare
   durata (1–180 minuti), risposte NEB (1–500) e budget OpenRouter ($0,10–$20).
   Per un'intervista di circa 30 minuti, 45 minuti e 100 risposte lasciano margine.

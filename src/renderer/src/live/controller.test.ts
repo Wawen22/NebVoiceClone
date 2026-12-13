@@ -555,6 +555,69 @@ describe('NEB Live free conversation', () => {
     expect(h.controller.snapshot.phase).toBe('listening')
   })
 
+  it('holds automatic turns during composition and reads exact words without correcting gender', async () => {
+    const h = setup()
+    h.controller.start({ ...config, speaker: { vocalTags: false, gender: 'F' } }, true)
+    h.replies[0].resolve({ ...decision(), transcript: '' }); await settle(); h.feed(2)
+    expect(h.plays[0].start()).toBe(true)
+    h.controller.beginManual()
+    expect(h.plays[0].signal.aborted).toBe(true)
+    expect(h.controller.snapshot.history[0].partial).toBe(true)
+    h.feed(5, true); h.feed(25)
+    expect(h.requests).toHaveLength(1)
+    await h.controller.submitManual('Sono confuso.')
+    expect(h.plays[1].text).toBe('Sono confuso.')
+    expect(h.plays[1].start()).toBe(true)
+    h.plays[1].done.resolve(); await settle()
+    expect(h.controller.snapshot.phase).toBe('listening')
+    expect(h.controller.snapshot.history.at(-1)).toMatchObject({ manual: true, text: 'Sono confuso.' })
+  })
+
+  it('uses the requested language for one rewrite and never speaks the instruction', async () => {
+    const h = setup(); h.controller.start(config, false)
+    h.controller.beginManual()
+    const writing = h.controller.submitManual('Chiedi un minuto', 'en')
+    expect(h.requests[0]).toMatchObject({ rewriteText: 'Chiedi un minuto', profile: { language: 'en' } })
+    expect(h.plays).toHaveLength(0)
+    h.replies[0].resolve({ ...decision('Could I have a minute?'), transcript: '' })
+    await writing
+    expect(h.controller.snapshot.costUsd).toBe(0.01)
+    expect(h.plays[0].text).toBe('Could I have a minute?')
+    h.plays[0].start(); h.plays[0].done.resolve(); await settle()
+    h.feed(4, true); h.feed(15)
+    expect(h.requests[1].profile.language).toBe('it')
+    expect(h.requests[1].history).toEqual([{ role: 'neb', text: 'Could I have a minute?' }])
+  })
+
+  it('keeps composition available on failure and discards a late rewrite after Stop', async () => {
+    const h = setup(); h.controller.start(config, false)
+    h.controller.beginManual()
+    const writing = h.controller.submitManual('Chiedi un minuto', 'en')
+    h.replies[0].resolve({ ...decision(), action: 'pause', text: '', reason: 'Errore temporaneo' })
+    await expect(writing).rejects.toThrow('Errore temporaneo')
+    expect(h.controller.snapshot.composing).toBe(true)
+    const retry = h.controller.submitManual('Chiedi un minuto', 'en')
+    h.controller.stop()
+    h.replies[1].resolve(decision('Could I have a minute?')); await retry
+    expect(h.plays).toHaveLength(0)
+    expect(h.controller.snapshot.phase).toBe('stopped')
+    expect(h.controller.snapshot.composing).toBeFalsy()
+  })
+
+  it('cancels a late rewrite and resumes automatic answers to the pending question', async () => {
+    const h = setup(); h.controller.start(config, false)
+    h.feed(5, true); h.feed(15)
+    h.controller.beginManual()
+    expect(h.signals[0].aborted).toBe(true)
+    const writing = h.controller.submitManual('Chiedi un minuto', 'en')
+    h.controller.cancelManual()
+    expect(h.signals[1].aborted).toBe(true)
+    h.replies[1].resolve(decision('Too late.')); await writing
+    h.feed(1)
+    expect(h.requests[2].audioPcm).toBeDefined()
+    expect(h.plays).toHaveLength(0)
+  })
+
   it('sends the session voice to every turn, so gender and vocal tags reach Qwen', () => {
     const h = setup(); h.controller.start({ ...config, speaker: { vocalTags: true, gender: 'F' } }, true)
     expect(h.requests[0].speaker).toEqual({ vocalTags: true, gender: 'F' })

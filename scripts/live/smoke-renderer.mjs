@@ -157,6 +157,7 @@ export class SimliClient {
     api.saveLiveConfig = async (value) => { if (fixture.holdSave) await new Promise((resolve) => { fixture.saveRelease = resolve }); config = structuredClone(value); fixture.saved.push(config); return config }
     api.generateLiveTurn = async (request) => {
       fixture.liveRequests.push(request)
+      if (request.rewriteText) return { action: 'speak', text: 'Could you repeat that?', transcript: '', costUsd: 0.001, qwenMs: 50, reason: 'Rewrite' }
       const reply = fixture.liveIncomplete ? { action: 'wait', transcript: '', text: '', reason: 'Decisione incompleta dopo la correzione', costUsd: null, knownCostUsd: 0.004, repairAttempted: true, retryable: true, qwenMs: 50 }
         : fixture.liveFailure ? { action: 'pause', transcript: '', text: '', reason: fixture.liveFailure, costUsd: fixture.liveCost, qwenMs: 50 }
         : fixture.liveWait && !request.endOfTurn ? { action: 'wait', transcript: 'Come affronti il debugging?', text: '', reason: 'Intervento incompleto', costUsd: fixture.liveCost, qwenMs: 50 }
@@ -209,6 +210,33 @@ export class SimliClient {
   if (reviewMode) {
     await runReviewSmoke(page)
     assert.deepEqual(errors, [])
+  } else if (process.env.NEB_MANUAL_SMOKE === '1') {
+    await start.click()
+    const open = page.getByRole('button', { name: 'Intervieni', exact: true })
+    const dialog = page.getByRole('dialog', { name: 'Intervento manuale' })
+    await open.click()
+    await dialog.getByRole('textbox').fill('Sono confuso.')
+    await page.keyboard.press('Control+Enter')
+    await page.waitForFunction(() => fixture.played.includes('Sono confuso.'))
+    assert.equal(await page.evaluate(() => fixture.liveRequests.length), 0)
+    await open.click()
+    await dialog.getByRole('button', { name: 'Rielabora', exact: true }).click()
+    await dialog.getByRole('combobox').selectOption('en')
+    await dialog.getByRole('textbox').fill('Chiedi di ripetere')
+    await page.screenshot({ path: path.join(artifacts, 'manual-turn.png') })
+    await dialog.getByRole('button', { name: /Rielabora e pronuncia/ }).click()
+    await page.waitForFunction(() => fixture.played.includes('Could you repeat that?'))
+    assert.equal(await page.evaluate(() => fixture.speechRequests.at(-1).language), 'en')
+    await page.waitForFunction(() => document.querySelector('.neb-live-state')?.textContent.includes('In ascolto'))
+    await open.click()
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    await page.evaluate(() => fixture.voice(5))
+    await page.waitForFunction(() => fixture.played.length === 3)
+    assert.equal(await page.evaluate(() => fixture.liveRequests.at(-1).profile.language), 'auto')
+    assert.equal(await page.evaluate(() => fixture.speechRequests.at(-1).language), undefined)
+    assert.deepEqual(errors, [])
+    console.log('PASS: exact speech, English rewrite, Esc, automatic listening and original language.')
   } else if (timingOnly) {
     assert.equal(await page.getByRole('button', { name: 'S2S guidato', exact: true }).count(), 0, 'guided S2S is disabled in the default build')
     const panel = page.locator('.neb-live-timings')

@@ -9,8 +9,8 @@ const styles = {
   auto: 'Read the supplied text verbatim in its language. No translation or additions. Natural pace and short pauses.'
 }
 
-export function buildLiveSpeechRequest(settings: AppSettings, text: string, language: LiveProfile['language'] = 'auto'): SynthesisRequest {
+export function buildLiveSpeechRequest(settings: AppSettings, text: string, language: LiveProfile['language'] = 'auto', verbatim = false): SynthesisRequest {
   // Only Gemini turns <sigh>-style tags into sounds; Fish would read them out.
-  const spoken = settings.providerId === 'gemini' ? text : stripVocalTags(text)
+  const spoken = verbatim || settings.providerId === 'gemini' ? text : stripVocalTags(text)
   return { ...buildSpeechRequest(settings, spoken, language !== 'auto' ? language : undefined), ...(settings.providerId === 'gemini' ? {style: styles[language]} : {}) }
 }

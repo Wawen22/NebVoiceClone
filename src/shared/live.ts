@@ -19,6 +19,7 @@ export interface LiveProfile {
   language: 'auto' | 'it' | 'en' | 'ar'
   tone: 'professional' | 'conversational'
 }
+export type RewriteLanguage = Exclude<LiveProfile['language'], 'auto'>
 
 export const ZARA_INTERVIEW_PROFILE: Readonly<LiveProfile> = {
   id: 'zara-interview',
@@ -50,6 +51,8 @@ export interface LiveTurnRequest {
   speaker?: LiveSpeaker
   /** The words the user typed for NEB: only the model audio heard before them is transcribed. */
   manualText?: string
+  /** Private instruction for a single spoken line, never part of the transcript. */
+  rewriteText?: string
   /** Rispondi ora while the other side was mid-sentence: the audio stops where they were cut off. */
   interrupting?: boolean
   /** Only transcribe audioPcm (a piece of a long reply, or the last one): no NEB reply. */
@@ -143,16 +146,23 @@ export function parseLiveTurnRequest(value: unknown): LiveTurnRequest {
   if (v.heardBefore !== undefined && (typeof v.heardBefore !== 'string' || !v.heardBefore.trim() || v.heardBefore.length > 16000 || !(v.audioPcm instanceof Uint8Array) || v.transcribeOnly || v.manualText !== undefined)) throw new Error('Trascrizione parziale NEB Live non valida.')
   if (v.manualText !== undefined && (typeof v.manualText !== 'string' || !v.manualText.trim() || v.manualText.length > 4000 || !(v.audioPcm instanceof Uint8Array) || v.transcript !== undefined || v.opening || v.visualOnly)) throw new Error('Battuta manuale NEB Live non valida.')
   const materials = parseLiveMaterials(v.materials)
+  const profile = parseLiveProfile(v.profile)
+  const rewrite = v.rewriteText !== undefined
+  if (rewrite && (profile.language === 'auto' || v.audioPcm !== undefined || v.transcript !== undefined
+    || v.opening || v.visualOnly || v.s2s || materials.length || v.manualText !== undefined || v.endOfTurn || v.interrupting)) {
+    throw new Error('Per rielaborare scegli una lingua e invia solo il testo del turno.')
+  }
   const audio = v.audioPcm instanceof Uint8Array && v.audioPcm.length > 0 && v.audioPcm.length % 2 === 0 && v.audioPcm.length <= MAX_LIVE_AUDIO_BYTES
   const transcript = typeof v.transcript === 'string' && v.transcript.trim().length > 0 && v.transcript.length <= 16000
-  if (!(audio && v.transcript === undefined && !v.opening && !v.visualOnly || transcript && v.audioPcm === undefined && !v.opening && !v.visualOnly || v.opening === true && v.audioPcm === undefined && v.transcript === undefined && !v.visualOnly || v.visualOnly === true && materials.length > 0 && !v.opening && v.audioPcm === undefined && v.transcript === undefined)) throw new Error('Audio, trascrizione, allegati o apertura NEB Live non validi (massimo 180 secondi).')
+  if (!(rewrite || audio && v.transcript === undefined && !v.opening && !v.visualOnly || transcript && v.audioPcm === undefined && !v.opening && !v.visualOnly || v.opening === true && v.audioPcm === undefined && v.transcript === undefined && !v.visualOnly || v.visualOnly === true && materials.length > 0 && !v.opening && v.audioPcm === undefined && v.transcript === undefined)) throw new Error('Audio, trascrizione, allegati o apertura NEB Live non validi (massimo 180 secondi).')
   if (!Array.isArray(v.history) || v.history.length > 60) throw new Error('Cronologia NEB Live non valida.')
   const history = v.history.map((item): LiveHistoryItem => {
     const h = object(item)
     if (typeof h.role !== 'string' || !['neb', 'interlocutor'].includes(h.role) || h.partial !== undefined && typeof h.partial !== 'boolean') throw new Error('Turno NEB Live non valido.')
     return { role: h.role as LiveHistoryItem['role'], text: text(h.text, 16000, true), ...(h.partial !== undefined ? { partial: h.partial as boolean } : {}) }
   })
-  return { requestId: text(v.requestId, 100, true), profile: parseLiveProfile(v.profile), background: text(v.background, 40000), persona: text(v.persona, 20000), history, ...(v.s2s === undefined ? {} : { s2s: parseGuidedTurn(v.s2s) }), ...(v.speaker === undefined ? {} : { speaker: parseLiveSpeaker(v.speaker) }),
+  return { requestId: text(v.requestId, 100, true), profile, background: text(v.background, 40000), persona: text(v.persona, 20000), history, ...(v.s2s === undefined ? {} : { s2s: parseGuidedTurn(v.s2s) }), ...(v.speaker === undefined ? {} : { speaker: parseLiveSpeaker(v.speaker) }),
+    ...(rewrite ? { rewriteText: text(v.rewriteText, 4000, true).trim() } : {}),
     ...(audio ? { audioPcm: new Uint8Array(v.audioPcm as Uint8Array) } : {}), ...(transcript ? { transcript: v.transcript as string } : {}), ...(v.opening === true ? { opening: true } : {}), ...(v.endOfTurn !== undefined ? { endOfTurn: v.endOfTurn as boolean } : {}), ...(materials.length ? { materials } : {}), ...(v.visualOnly === true ? { visualOnly: true } : {}), ...(typeof v.manualText === 'string' ? { manualText: v.manualText.trim() } : {}), ...(v.interrupting === true ? { interrupting: true } : {}), ...(v.transcribeOnly === true ? { transcribeOnly: true } : {}), ...(typeof v.heardBefore === 'string' ? { heardBefore: v.heardBefore.trim() } : {}) }
 }
 
