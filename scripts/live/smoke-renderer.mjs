@@ -75,7 +75,11 @@ export class SimliClient {
       volume = 1; currentTime = 0; sinkId = 'default'; src = ''; srcObject = null
       async setSinkId(id) { this.sinkId = id }
       async play() { if (this.src && !this.srcObject) fixture.filePlays.push({ sinkId: this.sinkId, volume: this.volume }) }
-      pause() {}
+      pause() {
+        if (this.srcObject && fixture.audioEvents.at(-1)?.event === 'end') {
+          fixture.outputTailMs = performance.now() - fixture.audioEvents.at(-1).at
+        }
+      }
       load() {}
       removeAttribute() {}
     }
@@ -252,6 +256,9 @@ export class SimliClient {
     assert.equal(await page.evaluate(() => fixture.saved.at(-1).selectedProfileId), 'zara-interview')
     assert.equal(await page.evaluate(() => fixture.saved.at(-1).profiles.filter(({ id }) => id === 'zara-interview').length), 1)
     assert.equal(await page.evaluate(() => fixture.liveRequests[0].profile.id), 'zara-interview')
+    const tailMs = await page.evaluate(() => fixture.outputTailMs)
+    assert(tailMs >= 300, `Audio output closed only ${tailMs} ms after the final source ended`)
+    console.log(`Live audio output held for ${Math.round(tailMs)} ms after the final source ended.`)
     const latest = panel.locator('tbody tr').first()
     assert.match(await latest.innerText(), fishMode ? /Fish/ : /Gemini/)
     await latest.getByText('Dettagli', { exact: true }).click()

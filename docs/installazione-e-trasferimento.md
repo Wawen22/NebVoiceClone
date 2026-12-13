@@ -1,12 +1,14 @@
-# Installazione e trasferimento — NEB Voice Console 0.3.21
+# Installazione e trasferimento — NEB Voice Console 0.3.22
 
 ## Installazione su Windows
 
-Esegui `NEB-Voice-Console-Setup-0.3.21.exe` su Windows x64 e segui la procedura. L’installer include Electron e le dipendenze. Avvia dal collegamento sul desktop o dal menu Start.
+Esegui `NEB-Voice-Console-Setup-0.3.22.exe` su Windows x64 e segui la procedura. L’installer include Electron e le dipendenze. Avvia dal collegamento sul desktop o dal menu Start.
 
 L'installer non contiene chiavi API, registrazioni personali o impostazioni. Non è firmato con un certificato di distribuzione; Windows può mostrare un avviso di autore sconosciuto.
 
 ## Aggiornare da una versione precedente
+
+La 0.3.22 mantiene aperta l’uscita audio di NEB Live per 350 ms dopo l’ultimo blocco vocale, così il dispositivo può riprodurre le sillabe finali. I comandi di interruzione restano immediati.
 
 La 0.3.21 aggiunge **Intervieni** in NEB Live per leggere un testo esatto o rielaborare una frase nella lingua scelta.
 

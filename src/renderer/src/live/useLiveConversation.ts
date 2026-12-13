@@ -56,7 +56,10 @@ export function useLiveConversation(args: Arguments) {
     const settings = session.current?.settings
     if (!settings) throw new Error('Sessione vocale non disponibile.')
     const language = turnLanguage ?? session.current?.language
-    const localEngine = new BrowserAudioEngine({ scheduled: () => undefined, suspended: () => controller.pause('Audio NEB sospeso: verifica l’uscita prima di riprendere.') }, { retainRecording: false })
+    const localEngine = new BrowserAudioEngine({
+      scheduled: () => undefined,
+      suspended: () => controller.pause('Audio NEB sospeso: verifica l’uscita prima di riprendere.')
+    }, { retainRecording: false, outputDrainMs: 350 })
     const engine = latest.current.avatar ? new AvatarAudioEngine(localEngine, latest.current.avatar, false, true) : localEngine
     engine.setVolume(settings.outputVolume)
     const preparingAt = performance.now()

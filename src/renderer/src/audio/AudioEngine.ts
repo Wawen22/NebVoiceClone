@@ -31,12 +31,13 @@ export class BrowserAudioEngine implements AudioEngine {
   private streamBytes = 0
   private streamSources = new Set<AudioBufferSourceNode>()
   private streamComplete = false
+  private drainTimer: ReturnType<typeof setTimeout> | null = null
   private endedCallback: () => void = () => {}
 
   constructor(private readonly streamObserver?: {
     scheduled(pcm: Uint8Array, startAt: number, currentTime: number): void
     suspended(): void
-  }, private readonly options: { retainRecording?: boolean } = {}) {}
+  }, private readonly options: { retainRecording?: boolean; outputDrainMs?: number } = {}) {}
 
   async listOutputs(): Promise<AudioOutput[]> {
     const devices = await navigator.mediaDevices.enumerateDevices()
@@ -97,10 +98,18 @@ export class BrowserAudioEngine implements AudioEngine {
     const source = context.createBufferSource()
     source.buffer = samples
     source.connect(output)
+    this.cancelDrain()
     this.streamSources.add(source)
     source.onended = () => {
-      this.streamSources.delete(source)
-      if (this.streamComplete && this.streamSources.size === 0) this.endedCallback()
+      if (!this.streamSources.delete(source) || this.streamSources.size > 0) return
+      // Web Audio has rendered the last sample, but the media element and sink may still be playing it.
+      // Count this interval even if the provider has yet to confirm the end of the stream.
+      if (this.options.outputDrainMs) {
+        this.drainTimer = setTimeout(() => {
+          this.drainTimer = null
+          if (this.streamComplete) this.endedCallback()
+        }, this.options.outputDrainMs)
+      } else if (this.streamComplete) this.endedCallback()
     }
     const startAt = Math.max(this.nextChunkTime, context.currentTime + 0.04)
     source.start(startAt)
@@ -113,8 +122,9 @@ export class BrowserAudioEngine implements AudioEngine {
     if (this.options.retainRecording !== false) this.saveStreamRecording()
     this.streamChunks = []
     this.streamComplete = true
-    if (this.streamSources.size === 0) queueMicrotask(() => {
-      if (this.streamComplete && this.streamSources.size === 0) this.endedCallback()
+    const context = this.streamContext
+    if (this.streamSources.size === 0 && this.drainTimer === null) queueMicrotask(() => {
+      if (context === this.streamContext && this.streamComplete && this.streamSources.size === 0) this.endedCallback()
     })
     return this.streamBytes / 48000
   }
@@ -168,11 +178,20 @@ export class BrowserAudioEngine implements AudioEngine {
     await this.element.play()
   }
 
+  private cancelDrain(): void {
+    if (this.drainTimer !== null) clearTimeout(this.drainTimer)
+    this.drainTimer = null
+  }
+
   stop(): void {
     this.element.pause()
     this.element.currentTime = 0
     this.streamComplete = false
-    for (const source of this.streamSources) source.stop()
+    this.cancelDrain()
+    for (const source of this.streamSources) {
+      source.onended = null
+      source.stop()
+    }
     this.streamSources.clear()
     this.streamElement.pause()
     this.streamElement.srcObject = null
