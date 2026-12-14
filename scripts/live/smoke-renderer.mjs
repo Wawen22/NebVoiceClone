@@ -159,8 +159,15 @@ export class SimliClient {
     fixture.liveRequests = []; fixture.saved = []; fixture.cancelled = []; fixture.holdLive = false; fixture.liveRelease = null; fixture.holdSave = false; fixture.saveRelease = null; fixture.liveCost = 0.002; fixture.liveFailure = ''; fixture.liveWait = false
     api.getLiveConfig = async () => structuredClone(config ?? await getConfig())
     api.saveLiveConfig = async (value) => { if (fixture.holdSave) await new Promise((resolve) => { fixture.saveRelease = resolve }); config = structuredClone(value); fixture.saved.push(config); return config }
-    api.generateLiveTurn = async (request) => {
+    api.generateLiveTurn = async (request, onText) => {
       fixture.liveRequests.push(request)
+      if (fixture.englishTurn) {
+        const transcript = 'How do you check a fact?'
+        const text = 'I compare it with reliable sources.'
+        onText({ transcript })
+        onText({ segment: text, speechLanguage: 'en' })
+        return { action: 'speak', transcript, text, speechLanguage: 'en', costUsd: 0.001, qwenMs: 50, reason: 'English' }
+      }
       if (request.rewriteText) return { action: 'speak', text: 'Could you repeat that?', transcript: '', costUsd: 0.001, qwenMs: 50, reason: 'Rewrite' }
       const reply = fixture.liveIncomplete ? { action: 'wait', transcript: '', text: '', reason: 'Decisione incompleta dopo la correzione', costUsd: null, knownCostUsd: 0.004, repairAttempted: true, retryable: true, qwenMs: 50 }
         : fixture.liveFailure ? { action: 'pause', transcript: '', text: '', reason: fixture.liveFailure, costUsd: fixture.liveCost, qwenMs: 50 }
@@ -239,6 +246,11 @@ export class SimliClient {
     await page.waitForFunction(() => fixture.played.length === 3)
     assert.equal(await page.evaluate(() => fixture.liveRequests.at(-1).profile.language), 'auto')
     assert.equal(await page.evaluate(() => fixture.speechRequests.at(-1).language), undefined)
+    await page.waitForFunction(() => document.querySelector('.neb-live-state')?.textContent.includes('In ascolto'))
+    await page.evaluate(() => { fixture.englishTurn = true; fixture.voice(5) })
+    await page.waitForFunction(() => fixture.played.includes('I compare it with reliable sources.'))
+    assert.equal(await page.evaluate(() => fixture.speechRequests.at(-1).language), 'en')
+    assert.match(await page.evaluate(() => fixture.speechRequests.at(-1).style), /English only/)
     assert.deepEqual(errors, [])
     console.log('PASS: exact speech, English rewrite, Esc, automatic listening and original language.')
   } else if (timingOnly) {

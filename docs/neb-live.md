@@ -187,7 +187,11 @@ Qwen deve generare solo inglese e Gemini riceve `language=en` e istruzioni vocal
 in inglese, con lettura fedele senza traduzioni o aggiunte. Un controllo conservativo intercetta frasi chiaramente nell’altra lingua
 e tenta una correzione prima di autorizzare il parlato; non è un rilevatore
 universale di lingue o accenti. La domanda resta
-trascritta nella lingua originale. Con Segui l’interlocutore la voce segue il testo.
+trascritta nella lingua originale. Con **Segui l’interlocutore**, NEB cerca indizi di lingua
+nella domanda, evitando di confondere gli esempi tra virgolette con il testo principale.
+Per domande brevi e ambigue usa l’ultima lingua riconoscibile dell’interlocutore.
+Se la prima frase è chiaramente nella lingua sbagliata, tenta una correzione prima
+di pronunciarla. Un cambio rilevato dopo l’avvio della voce ferma le frasi successive.
 La lingua è fissata all’avvio della sessione, insieme al profilo e alla voce.
 
 Se Qwen risponde `wait` dopo aver trascritto parlato, NEB rivaluta una volta la

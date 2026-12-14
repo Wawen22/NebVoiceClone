@@ -481,6 +481,51 @@ function sse(content: string, cost = 0.002): Response {
   return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
 }
 
+it('repairs an Italian answer to English audio before streaming and keeps English for the voice', async () => {
+  const transcript = 'How do you check whether the Italian translation is accurate?'
+  const text = 'I check the meaning in context.'
+  const payloads: Payload[] = []
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    payloads.push(JSON.parse(String(init.body)))
+    return sse(JSON.stringify(payloads.length === 1
+      ? { action: 'speak', transcript, text: 'Controllo sempre le fonti.' }
+      : { action: 'speak', text }))
+  })
+  const events: unknown[] = []
+  const result = await generateLiveTurn({ ...request, persona: 'Parla italiano', history: [
+    { role: 'interlocutor', text: 'What is your experience?' },
+    { role: 'neb', text: 'Sono madrelingua italiano.' }
+  ] }, { apiKey: 'test', onText: event => events.push(event) })
+  expect(events).toEqual([{ transcript }, { segment: text, speechLanguage: 'en' }])
+  expect(result).toMatchObject({ text, repairAttempted: true, transcript })
+  expect(payloads[1].messages[0].content).toContain('MANDATORY OUTPUT LANGUAGE: English')
+  expect(JSON.stringify(payloads[1])).not.toContain('input_audio')
+})
+
+it('keeps a short follow-up in the last clear interlocutor language, including after a manual line', async () => {
+  const payloads: Payload[] = []
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    payloads.push(JSON.parse(String(init.body)))
+    return reply({ action: 'speak', text: 'It depends on the source.' })
+  })
+  const history: LiveTurnRequest['history'] = [
+    { role: 'interlocutor', text: 'Could you give an example of a local search?' },
+    { role: 'neb', text: 'Per esempio una farmacia a Modena.', manual: true }
+  ]
+  const result = await generateLiveTurn({ ...request, audioPcm: undefined, transcript: 'And?', history }, { apiKey: 'test' })
+  expect(result).toMatchObject({ speechLanguage: 'en', text: 'It depends on the source.' })
+  expect(payloads[0].messages[0].content).toContain('MANDATORY OUTPUT LANGUAGE: English')
+})
+
+it('blocks a later Italian sentence in a streamed English answer', async () => {
+  const first = 'I would first compare each claim with the sources returned for the query.'
+  vi.stubGlobal('fetch', async () => sse(JSON.stringify({ action: 'speak', transcript: 'What would you do?', text: first + ' Dipende dal contesto.' })))
+  const events: unknown[] = []
+  const result = await generateLiveTurn(request, { apiKey: 'test', onText: event => events.push(event) })
+  expect(result.text).toBe(first)
+  expect(events).toHaveLength(2)
+})
+
 it('streams the recognized question and each validated sentence before the reply is complete', async () => {
   let payload!: Record<string, unknown>
   const text = 'Partirei dai log del servizio e dalle metriche delle ultime ore. Poi isolerei un caso riproducibile in locale. Infine sistemerei.'
@@ -488,7 +533,7 @@ it('streams the recognized question and each validated sentence before the reply
   const events: unknown[] = []
   const result = await generateLiveTurn(request, { apiKey: 'test', onText: (event) => events.push(event) })
   expect(payload.stream).toBe(true)
-  expect(events).toEqual([{ transcript: decision.transcript }, { segment: 'Partirei dai log del servizio e dalle metriche delle ultime ore.' }, { segment: 'Poi isolerei un caso riproducibile in locale.' }, { segment: 'Infine sistemerei.' }])
+  expect(events).toEqual([{ transcript: decision.transcript }, { segment: 'Partirei dai log del servizio e dalle metriche delle ultime ore.', speechLanguage: 'it' }, { segment: 'Poi isolerei un caso riproducibile in locale.', speechLanguage: 'it' }, { segment: 'Infine sistemerei.', speechLanguage: 'it' }])
   expect(result).toMatchObject({ action: 'speak', transcript: decision.transcript, text, costUsd: 0.002 })
   expect(result.qwenSteps).toEqual([expect.objectContaining({ kind: 'decision', costLookupMs: 0 })])
 })
@@ -498,7 +543,7 @@ it('stops at the last valid sentence instead of repairing words already spoken',
   vi.stubGlobal('fetch', fetcher)
   const events: unknown[] = []
   const result = await generateLiveTurn(request, { apiKey: 'test', onText: (event) => events.push(event) })
-  expect(events).toEqual([{ transcript: decision.transcript }, { segment: 'Lavoro nello sviluppo web da anni, soprattutto su servizi e interfacce.' }])
+  expect(events).toEqual([{ transcript: decision.transcript }, { segment: 'Lavoro nello sviluppo web da anni, soprattutto su servizi e interfacce.', speechLanguage: 'it' }])
   expect(result).toMatchObject({ action: 'speak', text: 'Lavoro nello sviluppo web da anni, soprattutto su servizi e interfacce.', reason: expect.stringContaining('controlli') })
   expect(fetcher).toHaveBeenCalledTimes(1)
 })
@@ -511,7 +556,7 @@ it('repairs as before when the very first sentence fails the identity check', as
   const events: unknown[] = []
   const result = await generateLiveTurn(request, { apiKey: 'test', onText: (event) => events.push(event) })
   expect(fetcher).toHaveBeenCalledTimes(2)
-  expect(events).toEqual([{ transcript: decision.transcript }, { segment: decision.text }])
+  expect(events).toEqual([{ transcript: decision.transcript }, { segment: decision.text, speechLanguage: 'it' }])
   expect(result).toMatchObject({ action: 'speak', text: decision.text, repairAttempted: true })
 })
 
@@ -543,7 +588,7 @@ it('corrects first-person agreement to the voice gender in streamed, complete an
   const events: unknown[] = []
   const female = { vocalTags: true, gender: 'F' as const }
   const streamed = await generateLiveTurn({ ...request, speaker: female }, { apiKey: 'test', onText: (event) => events.push(event) })
-  expect(events).toContainEqual({ segment: 'Aspetta, mi sono accorta adesso che in casa non ho parmigiano né latticini.' })
+  expect(events).toContainEqual({ segment: 'Aspetta, mi sono accorta adesso che in casa non ho parmigiano né latticini.', speechLanguage: 'it' })
   expect(streamed.text).toBe('Aspetta, mi sono accorta adesso che in casa non ho parmigiano né latticini. Sono sicura che si può fare.')
   vi.stubGlobal('fetch', async () => reply({ ...decision, text }))
   expect((await generateLiveTurn({ ...request, speaker: female }, { apiKey: 'test' })).text).toContain('mi sono accorta')

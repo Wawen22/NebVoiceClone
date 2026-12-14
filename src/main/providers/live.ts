@@ -1,6 +1,6 @@
 import { LiveDecisionError, ZARA_INTERVIEW_PROFILE, liveReasoningTimeoutMs, parseLiveDecision, parseLiveTurnRequest, type LiveDecision, type LiveTurnRequest, type LiveQwenStep } from '../../shared/live'
 import { S2S_QWEN_MODEL } from './qwen'
-import { liveLanguageInstruction, liveSpeechLanguageIssue } from '../../shared/liveLanguage'
+import { liveLanguageInstruction, liveSpeechLanguageIssue, resolveLiveLanguage } from '../../shared/liveLanguage'
 import { liveIdentityInstructions, liveIdentityIssue } from './liveIdentity'
 import { SentenceSplitter, partialDecision, readCompletionStream } from './liveStream'
 import { agreeFirstPerson } from '../../shared/liveGender'
@@ -114,7 +114,9 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
   const speechStyle = !request.s2s && request.profile.id === ZARA_INTERVIEW_PROFILE.id ? interviewSpeech : naturalSpeech
   options.signal?.throwIfAborted()
   // A safety net for the prompt: the voice gender is known, so first-person agreement must match it.
-  const agree = (text: string): string => request.profile.language === 'en' || request.profile.language === 'ar' ? text : agreeFirstPerson(text, request.speaker?.gender)
+  const resolvedLanguage = (question: string) => resolveLiveLanguage(request.profile.language,
+    [request.heardBefore, question].filter(Boolean).join(' '), request.history)
+  const agree = (text: string, language = request.profile.language): string => language === 'en' || language === 'ar' ? text : agreeFirstPerson(text, request.speaker?.gender)
   if (request.opening && request.s2s?.openingText?.trim()) return { action: 'speak', transcript: '', text: agree(request.s2s.openingText.trim()), reason: 'Apertura confermata dall’utente nel piano S2S.', costUsd: 0, qwenMs: 0 }
   const apiKey = (options.apiKey ?? process.env.OPENROUTER_API_KEY)?.trim()
   if (!apiKey) throw new Error('Configura OPENROUTER_API_KEY in .env.local e riavvia NEB.')
@@ -143,8 +145,10 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
   // Sentences already sent for speech cannot be taken back: once any is out, the
   // turn ends with exactly those words instead of a repair that would repeat them.
   const spoken: string[] = []
+  let spokenLanguage: LiveTurnRequest['profile']['language'] = 'auto'
   let streamedTranscript = '', blocked = false
-  const spokenDecision = (reason: string): LiveDecision => ({ action: 'speak', transcript: streamedTranscript || request.transcript?.trim() || transcript, text: spoken.join(' '), reason, ...metadata() })
+  const spokenDecision = (reason: string): LiveDecision => ({ action: 'speak', transcript: streamedTranscript || request.transcript?.trim() || transcript, text: spoken.join(' '), reason, ...metadata(),
+    ...(spokenLanguage === 'auto' ? {} : { speechLanguage: spokenLanguage }) })
   const speechStream = (omitTranscript: boolean, suppliedTranscript: string | undefined) => {
     const onText = options.onText
     if (!onText) return undefined
@@ -160,11 +164,12 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
       if (!omitTranscript && !streamedTranscript) { streamedTranscript = question; onText({ transcript: question }) }
       const context = question || request.history.filter(item => item.role === 'interlocutor').at(-1)?.text
       for (const raw of splitter.take(partial.text.value, partial.text.complete)) {
-        const segment = agree(raw)
+        if (!spoken.length) spokenLanguage = resolvedLanguage(question)
+        const segment = agree(raw, spokenLanguage)
         const candidate = [...spoken, segment].join(' ')
-        if (candidate.length > 4000 || liveIdentityIssue(candidate, context, request.opening) || liveSpeechLanguageIssue(candidate, request.profile.language)) { blocked = true; return }
+        if (candidate.length > 4000 || liveIdentityIssue(candidate, context, request.opening) || liveSpeechLanguageIssue(segment, spokenLanguage)) { blocked = true; return }
         spoken.push(segment)
-        onText({ segment })
+        onText(spokenLanguage === 'auto' ? { segment } : { segment, speechLanguage: spokenLanguage })
       }
     }
   }
@@ -287,8 +292,13 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
       for (const item of request.materials ?? []) if (item.kind === 'image') userContent.push({ type: 'image_url', image_url: { url: item.dataUrl } })
       if (wav && suppliedTranscript === undefined) userContent.push({ type: 'input_audio', input_audio: { data: wav, format: 'wav' } })
       // Above 0.2 so replies stop repeating themselves; transcription runs separately for long audio.
-      const raw = await completion({ model: S2S_QWEN_MODEL, temperature: 0.6, max_tokens: (request.audioPcm?.length ?? 0) > 30 * 32000 ? 6000 : 2500, reasoning: { enabled: false }, provider: { require_parameters: true }, response_format: responseFormat(!omitTranscript, request.profile.language), messages: [
-          { role: 'system', content: instructions + '\n' + speechStyle + '\n' + speakerInstructions(request.speaker) + (request.s2s ? "\n" + guidedLiveInstructions : "") + (omitTranscript ? '\nPer questa richiesta il formato contiene solo action e text: NON generare transcript. La trascrizione fornita è già riconosciuta e viene conservata dal sistema senza riscritture; rispondi a quelle parole e agli allegati. Per opening/visualOnly non ci sono nuove parole dell’interlocutore.' : '') + (attempt > 0 ? '\nCorreggi la decisione precedente: con action=speak serve text non vuoto. Usa la trascrizione riconosciuta senza inventare parole mancanti. Correzione richiesta: ' + repairIssue : '') + '\nConfigurazione autorizzata dall’utente:\n' + JSON.stringify({ background: request.background, persona: request.persona, profile: request.profile }) + '\nVincolo finale di ruolo: text è la battuta dell’utente umano descritto nel background, mai la risposta del software NEB. Non correggere spontaneamente il nome e non inventare esperienze. ' + genderRule(request.speaker) + '\n' + liveLanguageInstruction(request.profile.language) },
+      // An unseen audio turn can switch languages. Only pin the prompt once the question is known.
+      const target = omitTranscript ? resolvedLanguage(suppliedTranscript ?? '') : request.profile.language
+      const previous = target === 'auto' ? resolvedLanguage('') : 'auto'
+      const languageRule = liveLanguageInstruction(target) + (previous === 'auto' ? ''
+        : ` The recent interlocutor language is ${previous}. Keep that language unless the new question clearly changes it.`)
+      const raw = await completion({ model: S2S_QWEN_MODEL, temperature: 0.6, max_tokens: (request.audioPcm?.length ?? 0) > 30 * 32000 ? 6000 : 2500, reasoning: { enabled: false }, provider: { require_parameters: true }, response_format: responseFormat(!omitTranscript, target), messages: [
+          { role: 'system', content: instructions + '\n' + speechStyle + '\n' + speakerInstructions(request.speaker) + (request.s2s ? "\n" + guidedLiveInstructions : "") + (omitTranscript ? '\nPer questa richiesta il formato contiene solo action e text: NON generare transcript. La trascrizione fornita è già riconosciuta e viene conservata dal sistema senza riscritture; rispondi a quelle parole e agli allegati. Per opening/visualOnly non ci sono nuove parole dell’interlocutore.' : '') + (attempt > 0 ? '\nCorreggi la decisione precedente: con action=speak serve text non vuoto. Usa la trascrizione riconosciuta senza inventare parole mancanti. Correzione richiesta: ' + repairIssue : '') + '\nConfigurazione autorizzata dall’utente:\n' + JSON.stringify({ background: request.background, persona: request.persona, profile: request.profile }) + '\nVincolo finale di ruolo: text è la battuta dell’utente umano descritto nel background, mai la risposta del software NEB. Non correggere spontaneamente il nome e non inventare esperienze. ' + genderRule(request.speaker) + '\n' + languageRule },
           { role: 'user', content: userContent.length > 1 ? userContent : JSON.stringify(context) }
         ] }, attempt > 0 ? 'repair' : 'decision', speechStream(omitTranscript, suppliedTranscript))
       if (spoken.length) return spokenDecision(blocked ? 'Risposta fermata dopo le frasi già pronunciate: il resto non ha superato i controlli di identità o lingua.' : 'Decisione Qwen ricevuta in streaming.')
@@ -299,14 +309,15 @@ export async function generateLiveTurn(value: LiveTurnRequest, options: { apiKey
       else raw.reason = raw.reason.slice(0, 1000)
       if (['wait', 'pause', 'complete'].includes(String(raw.action))) raw.text = ''
       const decision = parseLiveDecision(JSON.stringify(raw), request.opening || request.visualOnly)
-      decision.text = agree(decision.text)
+      const language = resolvedLanguage(decision.transcript)
+      decision.text = agree(decision.text, language)
       transcript = decision.transcript
       const identityIssue = decision.action === 'speak' ? liveIdentityIssue(decision.text, decision.transcript || request.history.filter(item => item.role === 'interlocutor').at(-1)?.text, request.opening) : null
       if (identityIssue) throw new LiveDecisionError(identityIssue, decision.transcript)
-      const languageIssue = decision.action === 'speak' ? liveSpeechLanguageIssue(decision.text, request.profile.language) : null
+      const languageIssue = decision.action === 'speak' ? liveSpeechLanguageIssue(decision.text, language) : null
       if (languageIssue) throw new LiveDecisionError(languageIssue, decision.transcript)
       signal.throwIfAborted()
-      return { ...decision, ...metadata() }
+      return { ...decision, ...metadata(), ...(decision.action === 'speak' && language !== 'auto' ? { speechLanguage: language } : {}) }
     } catch (error) {
       if (spoken.length) return spokenDecision(`Risposta interrotta dopo le frasi già pronunciate: ${error instanceof Error ? error.message : 'errore del provider'}`)
       if (error instanceof LiveDecisionError && !request.transcript && !request.visualOnly && error.transcript) transcript = error.transcript

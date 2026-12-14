@@ -49,7 +49,7 @@ export function useLiveConversation(args: Arguments) {
     },
     transcribe: (request, signal) => { signal.throwIfAborted(); return window.neb.transcribeLiveAudio(request) },
     speak: (text, signal, onStarted, timing, language) => speakSegments([text], signal, onStarted, timing, language),
-    speakSegments: (segments, signal, onStarted, timing) => speakSegments(segments, signal, onStarted, timing)
+    speakSegments: (segments, signal, onStarted, timing, language) => speakSegments(segments, signal, onStarted, timing, language)
   }))
   /** One output stream per reply; each segment is synthesized as soon as the previous one is generated. */
   async function speakSegments(segments: AsyncIterable<string> | string[], signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder, turnLanguage?: LiveProfile['language']): Promise<void> {

@@ -61,9 +61,9 @@ export interface LiveTurnRequest {
   heardBefore?: string
 }
 export interface LiveQwenStep { kind: 'decision' | 'transcription' | 'repair'; durationMs: number; costLookupMs: number; completionTokens?: number }
-export interface LiveDecision { action: 'speak' | 'wait' | 'pause' | 'complete'; transcript: string; text: string; reason: string; costUsd: number | null; qwenMs: number; knownCostUsd?: number; repairAttempted?: boolean; retryable?: boolean; validationIssue?: string; qwenSteps?: LiveQwenStep[] }
+export interface LiveDecision { action: 'speak' | 'wait' | 'pause' | 'complete'; transcript: string; text: string; reason: string; costUsd: number | null; qwenMs: number; knownCostUsd?: number; repairAttempted?: boolean; retryable?: boolean; validationIssue?: string; qwenSteps?: LiveQwenStep[]; speechLanguage?: RewriteLanguage }
 /** Early output of a streamed turn: the recognized question, then validated sentences to speak. */
-export type LiveTextEvent = { transcript: string } | { segment: string }
+export type LiveTextEvent = { transcript: string } | { segment: string; speechLanguage?: RewriteLanguage }
 export interface LiveApi {
   getLiveConfig(): Promise<LiveConfig>
   saveLiveConfig(config: LiveConfig): Promise<LiveConfig>

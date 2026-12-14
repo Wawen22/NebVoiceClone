@@ -30,7 +30,7 @@ interface Dependencies {
   decide(request: LiveTurnRequest, signal: AbortSignal, onText: (event: LiveTextEvent) => void): Promise<LiveDecision>
   speak(text: string, signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder, language?: LiveProfile['language']): Promise<void>
   /** Speaks a reply while it is still being written; without it NEB waits for the complete decision. */
-  speakSegments?(segments: AsyncIterable<string>, signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder): Promise<void>
+  speakSegments?(segments: AsyncIterable<string>, signal: AbortSignal, onStarted: () => boolean, timing: LiveTimingRecorder, language?: LiveProfile['language']): Promise<void>
   /** Transcription beside the live turn (never cancelling it); without it long replies are sent whole. */
   transcribe?(request: LiveTurnRequest, signal: AbortSignal): Promise<LiveDecision>
   changed(snapshot: LiveSnapshot): void
@@ -464,7 +464,7 @@ export class LiveController {
       this.decisionTiming = { startedAt, completedAt: this.dependencies.now() }
       this.log('stream-start', 'Prima frase di Qwen ricevuta: avvio la voce mentre la risposta continua.')
       // A repaired reply carries no transcript event, but it still answers the question just heard.
-      void this.voice({ stream }, token, operation, !opening && !visualOnly)
+      void this.voice({ stream }, token, operation, !opening && !visualOnly, false, event.speechLanguage)
     }
     try {
       if (chunks.length) {
@@ -537,7 +537,7 @@ export class LiveController {
     const token = ++this.serial
     const operation = new AbortController(); this.operation = operation
     this.proposal = decision
-    await this.voice({ decision }, token, operation, decision.transcript.trim().length > 0)
+    await this.voice({ decision }, token, operation, decision.transcript.trim().length > 0, false, decision.speechLanguage)
   }
 
   private async voice(content: { decision: LiveDecision } | { stream: LiveSegmentQueue }, token: number, operation: AbortController, answersSpeech: boolean, manual = false, turnLanguage?: LiveProfile['language']): Promise<void> {
@@ -578,7 +578,7 @@ export class LiveController {
     }
     try {
       if ('decision' in content) await this.dependencies.speak(content.decision.text, operation.signal, onStarted, timing, turnLanguage)
-      else await this.dependencies.speakSegments!(content.stream, operation.signal, onStarted, timing)
+      else await this.dependencies.speakSegments!(content.stream, operation.signal, onStarted, timing, turnLanguage)
       if (token !== this.serial || operation.signal.aborted) return
       this.updatePlaying(text()); this.markEnded()
       this.playing = null; this.stream = null; this.operation = null; this.proposal = null; this.snapshot.nextText = ''; this.floorTaken = false
