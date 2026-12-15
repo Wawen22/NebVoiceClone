@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { runInNewContext } from 'node:vm'
+import { createContext, runInContext } from 'node:vm'
 import { expect, it } from 'vitest'
 
 function worker(captureStream: () => Promise<string> = async () => 'stream-1') {
@@ -26,10 +26,13 @@ function worker(captureStream: () => Promise<string> = async () => 'stream-1') {
         if (m.action === 'identity' && !documentAlive) throw new Error('Receiving end does not exist.')
         return { documentId: 'doc', url: target.url }
       },
+      onActivated: { addListener: () => undefined }, onReplaced: { addListener: () => undefined },
       onRemoved: { addListener: () => undefined }, onUpdated: { addListener: (fn: any) => updated = fn } },
     windows: { get: async () => ({ focused: false }) }
   }
-  runInNewContext(readFileSync('browser-extension/background.js', 'utf8'), { chrome, crypto: { randomUUID: () => 'capture-1' }, setTimeout, clearTimeout, Date })
+  const context = createContext({ chrome, crypto: { randomUUID: () => 'capture-1' }, setTimeout, clearTimeout, Date,
+    importScripts: (path: string) => runInContext(readFileSync('browser-extension/' + path, 'utf8'), context) })
+  runInContext(readFileSync('browser-extension/background.js', 'utf8'), context)
   const message = (value: any, sender = { url: 'chrome-extension://test/popup.html' }): Promise<any> => new Promise((resolve) => {
     if (listener(value, sender, resolve) !== true) resolve(undefined)
   })
@@ -57,7 +60,9 @@ it('starts capture only from the extension popup and forwards only the offscreen
 it('refuses association and capture requests from other extension pages or web tabs', async () => {
   const w = worker()
   for (const sender of [{ url: 'chrome-extension://test/offscreen.html' }, { url: 'https://meet.example.test/interview', tab: { id: 1 } }]) {
-    expect(await w.message({ kind: 'associate' }, sender)).toBeUndefined()
+    for (const kind of ['associate', 'test-associate', 'test-stop', 'test-status']) {
+      expect(await w.message({ kind }, sender)).toBeUndefined()
+    }
     expect(await w.message({ kind: 'audio-start' }, sender)).toBeUndefined()
   }
   expect(w.posted).toHaveLength(0)

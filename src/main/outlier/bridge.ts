@@ -39,7 +39,8 @@ export class NativeBridge implements InsertionDriver {
     private readonly associated: (target: BrowserTarget) => void,
     private readonly disconnected: () => void,
     private readonly invalidated: (message: string, reason: InvalidationReason) => void,
-    private readonly audio: (message: unknown) => void = () => undefined
+    private readonly audio: (message: unknown) => void = () => undefined,
+    private readonly testEvent?: (message: Record<string, unknown>) => void
   ) {}
   setExtensionId(id: string): void {
     if (!/^[a-p]{32}$/.test(id)) throw new Error('ID estensione Edge non valido.')
@@ -63,7 +64,13 @@ export class NativeBridge implements InsertionDriver {
               this.hostProcessId = Number.isSafeInteger(message.processId) && Number(message.processId) > 0 ? Number(message.processId) : null
               continue
             }
-            if (message.kind === 'associated') {
+            if (message.kind === 'testAssociated' && this.testEvent) {
+              if (typeof message.requestId !== 'string' || !message.requestId || message.requestId.length > 100) throw new Error('Richiesta NEB Test non valida.')
+              this.testEvent(message)
+              socket.write(encodeFrame({ kind: 'browser', action: 'test-associated', requestId: message.requestId, payload: { sessionId: message.sessionId } }))
+            }
+            else if (message.kind === 'testDetached') this.testEvent?.(message)
+            else if (message.kind === 'associated') {
               const target = parseTarget(message.target)
               this.associated(target)
               if (typeof message.requestId === 'string' && message.requestId.length > 0 && message.requestId.length <= 100) {

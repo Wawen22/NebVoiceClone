@@ -10,6 +10,24 @@ async function showConnectionStatus() {
   } catch (error) { status.textContent = error.message }
 }
 void showConnectionStatus()
+const testButton = document.getElementById('test-associate')
+const stopButton = document.getElementById('test-stop')
+async function updateTest(kind) {
+  const status = document.getElementById('test-status')
+  testButton.disabled = stopButton.disabled = true
+  if (kind === 'test-associate') status.textContent = 'Collegamento…'
+  try {
+    const result = await chrome.runtime.sendMessage({ kind })
+    if (result.error) throw new Error(result.error)
+    stopButton.hidden = !result.connected
+    testButton.hidden = result.connected
+    status.textContent = result.connected ? 'Scheda collegata a NEB Test · ' + result.title : ''
+  } catch (error) { status.textContent = error.message }
+  finally { testButton.disabled = stopButton.disabled = false }
+}
+testButton.addEventListener('click', () => updateTest('test-associate'))
+stopButton.addEventListener('click', () => updateTest('test-stop'))
+void updateTest('test-status')
 document.getElementById('associate').addEventListener('click', async () => {
   const status = document.getElementById('status')
   status.textContent = 'Collegamento…'

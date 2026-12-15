@@ -1,3 +1,5 @@
+globalThis.importScripts('test-connector.js')
+const nebTest = globalThis.createTestConnector(connect, postNative)
 let port = null
 let target = null
 let capture = null
@@ -38,6 +40,7 @@ function connect() {
     connectionError = 'Collegamento a NEB interrotto.' + (detail ? ' ' + detail : '') + ' Apri NEB e premi Collega questa scheda.'
     stopCapture('NEB disconnesso.')
     port = null
+    nebTest.detach('disconnected')
     target = null
     finishAssociation(connectionError)
   })
@@ -45,6 +48,15 @@ function connect() {
     if (port !== connection) return
     if (message.kind === 'pong') return
     if (message.kind !== 'browser') return
+    if (message.action === 'test-associated') {
+      nebTest.confirm(message)
+      return
+    }
+    if (message.action === 'test-read' || message.action === 'test-stop') {
+      const response = await nebTest.request(message)
+      if (port === connection) postNative(response)
+      return
+    }
     if (message.action === 'associated') {
       if (!pendingAssociation || pendingAssociation.id !== message.requestId) return
       const confirmed = message.payload?.target
@@ -95,6 +107,11 @@ function connect() {
   return port
 }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (['test-associate', 'test-status', 'test-stop'].includes(message.kind)) {
+    if (sender.tab || sender.url !== chrome.runtime.getURL('popup.html')) return
+    nebTest.popup(message.kind).then(reply, (error) => reply({ error: error.message }))
+    return true
+  }
   if (message.kind === 'audio-frame') {
     if (sender.tab || sender.url !== chrome.runtime.getURL('offscreen.html') || !capture || message.captureId !== capture.id) return
     postNative({ kind: 's2sAudio', state: message.state, captureId: capture.id, target: capture.target, sequence: message.sequence, pcm: message.pcm, message: message.message })

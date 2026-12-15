@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { ProjectStore } from './projectStore'
 import { NativeBridge } from './bridge'
+import { registerTestIpc } from '../nebTest/ipc'
 import { InsertionController } from './insertionController'
 import { AudioCaptureRelay } from './audioCapture'
 import { audioDetachMessage } from './invalidation'
@@ -26,11 +27,12 @@ export function registerOutlierIpc(getWebContents: () => WebContents | undefined
   const bridge = new NativeBridge((target) => {
     if (audio.status.state === 'active') audio.disconnect('Scheda associata nuovamente: riavvia l’ascolto.')
     controller.associate(target)
-  }, () => { audio.disconnect('Collegamento browser interrotto.'); controller.disconnect() }, (message, reason) => {
+  }, () => { test.disconnect(); audio.disconnect('Collegamento browser interrotto.'); controller.disconnect() }, (message, reason) => {
     const detached = audioDetachMessage(reason)
     if (detached) audio.disconnect(detached)
     controller.invalidate(message, reason)
-  }, (packet) => audio.receive(packet, controller.status.target))
+  }, (packet) => audio.receive(packet, controller.status.target), (packet) => test.event(packet))
+  const test = registerTestIpc(getWebContents, bridge)
   const controller = new InsertionController(bridge, supported, (status) => {
     const web = getWebContents()
     if (web && !web.isDestroyed()) web.send('outlier:status', status)
@@ -112,7 +114,7 @@ export function registerOutlierIpc(getWebContents: () => WebContents | undefined
   })
   return {
     controller,
-    close: () => { controller.stop(); audio.disconnect('NEB chiuso.'); bridge.close() },
+    close: () => { test.close(); controller.stop(); audio.disconnect('NEB chiuso.'); bridge.close() },
     initialize: async () => {
       if (!supported) return
       await bridge.listen()

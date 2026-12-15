@@ -1,0 +1,12 @@
+:root {
+  color-scheme: dark;
+  background: #0b1017;
+  color: #eef4f6;
+  font-family: system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+body { margin: 0; }
+* { box-sizing: border-box; }
+button, select, textarea { font: inherit; }
+button { cursor: pointer; touch-action: manipulation; }

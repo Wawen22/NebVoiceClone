@@ -1,4 +1,23 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"><title>NEB Browser Connector</title><style>
-body{width:300px;background:#101827;color:#e5edf5;font:13px system-ui;padding:16px}button{background:#67e8f9;color:#10202c;border:0;border-radius:6px;padding:10px;width:100%;cursor:pointer}code{display:block;word-break:break-all;padding:8px;background:#1c293b}p{line-height:1.5}#status{min-height:40px}
-</style></head><body><h2>NEB · Browser Connector</h2><p>Apri NEB, configura questo ID e collega la scheda che vuoi usare.</p><code id="extension-id"></code><p><button id="associate">Collega questa scheda</button></p><p><button id="audio-start">Ascolta questa scheda</button></p><p><button id="audio-stop">Ferma ascolto</button></p><p>L’ascolto acquisisce solo l’audio della scheda. Avvia la conversazione da NEB.</p><p id="status" role="status"></p><script src="popup.js"></script></body></html>
+body{width:320px;background:#101827;color:#e5edf5;font:13px system-ui;padding:12px}
+button{background:#67e8f9;color:#10202c;border:0;border-radius:6px;padding:10px;width:100%;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+code{display:block;word-break:break-all;padding:8px;background:#1c293b}
+p{line-height:1.45;margin:8px 0;overflow-wrap:anywhere}
+h2{margin:0 0 8px}h3{margin:14px 0 6px}
+.row{display:flex;gap:6px}#test-stop,#audio-stop{background:#334155;color:#e5edf5}
+[role=status]{color:#a7f3d0}
+</style></head><body>
+<h2>NEB · Browser Connector</h2>
+<p>Apri NEB e configura questo ID.</p><code id="extension-id"></code>
+<h3>Live e Outlier</h3>
+<p><button id="associate">Collega questa scheda</button></p>
+<div class="row"><button id="audio-start">Ascolta questa scheda</button><button id="audio-stop">Ferma ascolto</button></div>
+<p id="status" role="status"></p>
+<h3>NEB Test</h3>
+<p>Usa solo esercizi autorizzati. NEB potrà leggere questa scheda anche in background e acquisirne immagini quando è attiva. Il collegamento continua sullo stesso sito.</p>
+<button id="test-associate">Collega a NEB Test</button>
+<p id="test-status" role="status"></p>
+<button id="test-stop" hidden>Scollega da NEB Test</button>
+<script src="popup.js"></script></body></html>

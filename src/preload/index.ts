@@ -4,6 +4,13 @@ import type { LiveTextEvent } from '../shared/live'
 
 let nextStreamId = 0
 const api: DesktopApi = {
+  getTestState: () => ipcRenderer.invoke('test:state'),
+  testCommand: command => ipcRenderer.invoke('test:command', command),
+  onTestState: callback => {
+    const listener = (_event: Electron.IpcRendererEvent, state: Parameters<typeof callback>[0]) => callback(state)
+    ipcRenderer.on('test:changed', listener)
+    return () => ipcRenderer.removeListener('test:changed', listener)
+  },
   getS2SReview: () => ipcRenderer.invoke('s2sReview:get'),
   saveS2SReview: (session) => ipcRenderer.invoke('s2sReview:save', session),
   runS2SReview: (request) => ipcRenderer.invoke('s2sReview:run', request),

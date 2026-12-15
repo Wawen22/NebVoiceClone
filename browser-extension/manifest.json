@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "NEB Browser Connector",
-  "version": "1.2.3",
-  "description": "Collega l’audio di una scheda del browser all’app NEB sul tuo computer.",
+  "version": "1.3.0",
+  "description": "Collega l’audio di una scheda a NEB o condividi gli esercizi della scheda con NEB Test.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAseKJEef5eql4IlsUq4IkBIEBatYWnGTr0sUMUDskIvPm4guJGNxVp4kuTuDl0a7knLRyzbn//H02yJIQLG/eT5az1ko/nwSm+FHMHbPiiUDzyUHH858JzCHt94h36JXO4RQ/emiMn2HIRzlOzbllHAaZd+hVsM37CBSQMe2QpeyJ30Zd1XF7OOg9KTkEaMBiyUDPLclM2fpCWr+Orx1dfsuE4GARePEfVX0N50lTLac3aGd9w5YP7nLawGSMMRrrsYk1l+MsHrwH9gbviNDRyyM1JSlplcZDN396wd84FLLp+buPtsydYXn8GvAKlQNMV2Ebl3O2gwyZaLyx5m2ObQIDAQAB",
   "permissions": ["activeTab", "scripting", "nativeMessaging", "tabCapture", "offscreen"],
   "background": { "service_worker": "background.js" },

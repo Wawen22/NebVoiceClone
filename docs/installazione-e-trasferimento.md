@@ -1,8 +1,20 @@
-# Installazione e trasferimento — NEB Voice Console 0.3.23
+# Installazione e trasferimento — NEB Voice Console 0.4.0
 
 ## Installazione su Windows
 
-Esegui `NEB-Voice-Console-Setup-0.3.23.exe` su Windows x64 e segui la procedura. L’installer include Electron e le dipendenze. Avvia dal collegamento sul desktop o dal menu Start.
+Esegui `NEB-Voice-Console-Setup-0.4.0.exe` su Windows x64 e segui la procedura. L’installer include Electron e le dipendenze. Avvia dal collegamento sul desktop o dal menu Start.
+
+## NEB Test e NEB Companion
+
+Per la 0.4.0 ricarica **NEB Browser Connector 1.3.0** in `edge://extensions` o `chrome://extensions`. Se manca **Collega a NEB Test**, verifica di aver caricato la cartella `resources\browser-extension` dell’installazione. Per aggiornare un host precedente usa **NEB Live → Configura → Audio → Salva host**.
+
+1. Nella scheda dell’esercizio autorizzato scegli **Collega a NEB Test** nel popup.
+2. In **NEB Test** seleziona l’indirizzo Wi-Fi del PC, premi **Genera codice QR** e inquadralo con il telefono sulla stessa rete privata. Il codice dura cinque minuti. L’indirizzo 127.0.0.1 funziona solo sul PC.
+3. Premi **Avvia** sul telefono o sul PC. Puoi ridurre NEB a icona. Continua a navigare nella stessa scheda e sullo stesso sito. Il passaggio a un’altra origine richiede una nuova associazione dal popup. **Aggiorna** acquisisce la pagina, **Analizza** richiede la risposta. **Stop** ferma il monitoraggio. **Scollega telefono** chiude il collegamento.
+
+La modalità automatica legge la scheda ogni due secondi e attende che il contenuto si stabilizzi. In **Opzioni** puoi scegliere la modalità manuale, il tipo di acquisizione, la lingua, il ragionamento e le istruzioni di scrittura. La lettura considera il documento principale e fino a 32.000 caratteri. Le immagini richiedono la scheda attiva e visibile. Se ci sono campi sensibili o la schermata è troppo pesante, usa la modalità testo.
+
+Il collegamento telefonico HTTP/WebSocket non è cifrato. Usa una rete fidata. Le analisi inviano i materiali a Gemini 4 Hydrogen tramite OpenRouter e usano il credito della chiave configurata. Il costo mostrato somma gli importi ricevuti. Le ultime 20 analisi restano in memoria fino alla chiusura, a una nuova associazione o allo svuotamento della cronologia.
 
 L'installer non contiene chiavi API, registrazioni personali o impostazioni. Non è firmato con un certificato di distribuzione; Windows può mostrare un avviso di autore sconosciuto.
 

@@ -10,12 +10,13 @@ import { AutomationPanel, AutomationLauncher } from './s2s/AutomationPanel'
 import { useS2SAutomation } from './s2s/useS2SAutomation'
 import { useLiveConversation } from './live/useLiveConversation'
 import { LivePage } from './live/LivePage'
+import { TestPage } from './test/TestPage'
 import { localSimulationOutputs } from './s2s/simulation'
 import { importReadyLines } from './scriptImport'
 import { estimateSpeechSeconds, speechParts } from './speechParts'
 import { DiagnosticsPage, SettingsPage } from './SecondaryViews'
 import { Icon } from './Icons'
-import { PanelLeftClose, PanelLeftOpen, Layers, Radio } from 'lucide-react'
+import { PanelLeftClose, PanelLeftOpen, Layers, Radio, ClipboardList } from 'lucide-react'
 import { OutlierPage } from './outlier/OutlierPage'
 import { useOutlierWorkspace } from './outlier/useOutlierWorkspace'
 import { SetupGuide } from './SetupGuide'
@@ -26,7 +27,7 @@ import { buildSpeechRequest } from '../../shared/speechRequest'
 import { addReadyLine, completeReadyLine, createReadyLinesFromTexts, editReadyLine, moveReadyLine, removeReadyLine, restoreReadyLine, toggleReadyLineDone, type ReadyLine, type ReadyLinesTab } from './readyLines'
 import type { CheckAction } from './sessionReadiness'
 
-type Page = 'console' | 'outlier' | 'live' | 'settings' | 'guide' | 'diagnostics'
+type Page = 'console' | 'outlier' | 'live' | 'test' | 'settings' | 'guide' | 'diagnostics'
 
 export function App(): React.JSX.Element {
   const outlierWorkspace = useOutlierWorkspace()
@@ -642,7 +643,7 @@ export function App(): React.JSX.Element {
   if (conversationMode) return <>{avatarPanel}<ConversationView {...common} conversationStatus={conversationStatus} onClose={() => void toggleConversationMode()} />{readyPanel}{automationPanel}</>
 
   const livePageBlocked = automation.locked || busy || playing || keyBusy || voiceProfileBusy || outlierWorkspace.locked
-  const pageTitle = page === 'console' ? 'Console' : page === 'outlier' ? 'Outlier' : page === 'live' ? 'NEB Live' : page === 'settings' ? 'Impostazioni' : page === 'guide' ? 'Guida' : 'Diagnostica'
+  const pageTitle = page === 'console' ? 'Console' : page === 'outlier' ? 'Outlier' : page === 'live' ? 'NEB Live' : page === 'test' ? 'NEB Test' : page === 'settings' ? 'Impostazioni' : page === 'guide' ? 'Guida' : 'Diagnostica'
   return <div className={sidebarCollapsed ? 'app-frame sidebar-collapsed' : 'app-frame'}>
     <aside className="sidebar">
       <button type="button" className="sidebar-toggle" aria-label={sidebarCollapsed ? 'Apri menu' : 'Chiudi menu'} title={sidebarCollapsed ? 'Apri menu' : 'Chiudi menu'} aria-controls="sidebar-nav" aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>{sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button>
@@ -651,6 +652,7 @@ export function App(): React.JSX.Element {
         <button className={page === 'console' ? 'nav active' : 'nav'} aria-label="Console" title="Console" aria-current={page === 'console' ? 'page' : undefined} onClick={() => setPage('console')}><Icon name="console" /><span className="nav-label">Console</span></button>
         <button className={page === 'outlier' ? 'nav active' : 'nav'} aria-label="Outlier" title="Outlier" aria-current={page === 'outlier' ? 'page' : undefined} onClick={() => setPage('outlier')}><Layers size={20} /><span className="nav-label">Outlier</span></button>
         <button className={page === 'live' ? 'nav active' : 'nav'} aria-label="NEB Live" title="NEB Live" aria-current={page === 'live' ? 'page' : undefined} onClick={() => setPage('live')}><Radio size={20} /><span className="nav-label">NEB Live</span></button>
+        <button className={page === 'test' ? 'nav active' : 'nav'} aria-label="NEB Test" title="NEB Test" aria-current={page === 'test' ? 'page' : undefined} onClick={() => setPage('test')}><ClipboardList size={20} /><span className="nav-label">NEB Test</span></button>
         <button className={page === 'settings' ? 'nav active' : 'nav'} aria-label="Impostazioni" title="Impostazioni" aria-current={page === 'settings' ? 'page' : undefined} onClick={() => setPage('settings')}><Icon name="settings" /><span className="nav-label">Impostazioni</span></button>
         <button className={page === 'guide' ? 'nav active' : 'nav'} aria-label="Guida audio" title="Guida audio" aria-current={page === 'guide' ? 'page' : undefined} onClick={() => setPage('guide')}><Icon name="book" /><span className="nav-label">Guida audio</span></button>
         <button className={page === 'diagnostics' ? 'nav active' : 'nav'} aria-label="Diagnostica" title="Diagnostica" aria-current={page === 'diagnostics' ? 'page' : undefined} onClick={() => setPage('diagnostics')}><Icon name="diagnostics" /><span className="nav-label">Diagnostica</span></button>
@@ -659,8 +661,9 @@ export function App(): React.JSX.Element {
     </aside>
 
     <main className="main">
-      <header className="topbar"><div><span className="eyebrow">NEB VOICE / {pageTitle.toUpperCase()}</span><h1>{pageTitle}</h1></div><div className={speechStatus.ready && !keyBusy ? 'connection ready' : 'connection'} aria-live="polite"><span className="status-dot" /><span className="connection-copy"><strong title={activeKeyName}>API in uso: {activeKeyName}</strong><small>{keyBusy ? 'Verifica in corso…' : speechStatus.ready ? 'Voce disponibile' : speechStatus.message}</small></span></div></header>
+      <header className="topbar"><div><span className="eyebrow">NEB VOICE / {pageTitle.toUpperCase()}</span><h1>{pageTitle}</h1></div>{page !== 'test' && <div className={speechStatus.ready && !keyBusy ? 'connection ready' : 'connection'} aria-live="polite"><span className="status-dot" /><span className="connection-copy"><strong title={activeKeyName}>API in uso: {activeKeyName}</strong><small>{keyBusy ? 'Verifica in corso…' : speechStatus.ready ? 'Voce disponibile' : speechStatus.message}</small></span></div>}</header>
       {avatarPanel}
+      {page === 'test' && <TestPage />}
       {page === 'console' && <ConsoleView {...common} outputs={outputs} virtualOutput={virtualOutput} fileName={fileName} duration={duration} onUpdate={(patch) => void update(patch)} onPreviewVolume={previewOutputVolume} onRefreshOutputs={() => void refreshOutputs()} onLoadFile={(file) => void loadFile(file)} onPlayFile={() => void play()} onOpenConversation={() => void toggleConversationMode()} />}
       {page === 'outlier' && <fieldset className="settings-session-lock" disabled={live.locked}><OutlierPage workspace={outlierWorkspace} voice={<ConsoleView {...common} outputs={outputs} virtualOutput={virtualOutput} fileName={fileName} duration={duration} onUpdate={(patch) => void update(patch)} onPreviewVolume={previewOutputVolume} onRefreshOutputs={() => void refreshOutputs()} onLoadFile={(file) => void loadFile(file)} onPlayFile={() => void play()} onOpenConversation={() => void toggleConversationMode()} />} /></fieldset>}
       <div className="neb-live-page" hidden={page !== 'live'}><fieldset className="settings-session-lock" disabled={livePageBlocked}><LivePage live={live} settings={settings} outputs={outputs} onUpdate={(patch) => void update(patch)} onRefreshOutputs={() => void refreshOutputs()} platform={info?.platform} geminiReady={speechStatus.ready} stopAvailable={Boolean(outlierWorkspace.status?.stopAvailable)} shortcutBlocked={livePageBlocked} browserSetupRequest={browserSetupRequest} onOpenDiagnostics={() => setPage('diagnostics')} /></fieldset></div>
