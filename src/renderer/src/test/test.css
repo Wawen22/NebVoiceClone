@@ -2,17 +2,21 @@
   --nt-line: #2b3b49;
   --nt-muted: #a2b3bf;
   --nt-accent: #61d6ca;
-  --nt-height: 36px;
+  --nt-height: 40px;
+  display: flex;
+  flex-direction: column;
+  color: #eef4f6;
+  scroll-padding-bottom: 120px;
   flex: 1;
   min-width: 0;
   min-height: 0;
   overflow: auto;
   container-type: inline-size;
   color-scheme: dark;
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1.5;
   overflow-wrap: anywhere;
-  background: radial-gradient(ellipse at 42% -50%, #183641, transparent 65%), #0b1017;
+  background: linear-gradient(165deg, #101e24, #0c141a 42%);
   scrollbar-color: #3b5962 #101821;
   scrollbar-width: thin;
 }
@@ -27,19 +31,16 @@
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 .nt-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(260px, 28%, 340px);
-  gap: 18px;
-  align-items: start;
-  max-width: 1380px;
-  margin: auto;
-  padding: 22px;
+  flex: 1 0 auto;
+  width: min(100%, 1080px);
+  margin-inline: auto;
+  padding: 16px 26px 36px;
 }
-.nt-mobile .nt-layout { display: block; flex: 1; width: min(100%, 790px); padding: 16px; }
-.nt-main, .nt-card, .nt-options, .nt-dialog-body, .nt-answer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.nt-mobile .nt-layout { width: min(100%, 790px); padding: 12px 18px 28px; }
+.nt-main, .nt-focus, .nt-pair, .nt-options, .nt-dialog-body, .nt-answer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
 .nt :is(h2,h3,p) { margin: 0; }
-.nt h2 { font-size: 1.65em; letter-spacing: -.04em; font-weight: 650; line-height: 1.25; }
-.nt h3 { font-size: 1.15em; letter-spacing: -.02em; line-height: 1.35; }
+.nt h2 { font-size: 18px; letter-spacing: 0; font-weight: 650; line-height: 1.25; }
+.nt h3 { font-size: 1.15em; letter-spacing: 0; line-height: 1.35; }
 .nt :is(button,select,textarea) {
   min-height: var(--nt-height);
   min-width: 0;
@@ -76,7 +77,9 @@
   .nt button:hover:not(:disabled) { border-color: var(--nt-accent); filter: brightness(1.13); }
   .nt summary:hover { color: var(--nt-accent); }
 }
-.nt-line, .nt-tab, .nt-pair h3, .nt-phase { display: flex; align-items: center; gap: 9px; }
+.nt-line, .nt-brand, .nt-phase { display: flex; align-items: center; gap: 9px; }
+.nt-brand { flex-wrap: wrap; }
+.nt-main > header { padding-bottom: 12px; border-bottom: 1px solid var(--nt-line); }
 .nt-line { justify-content: space-between; flex-wrap: wrap; }
 .nt-meta, .nt-status { color: var(--nt-muted); font-size: .88em; }
 .nt-phase { color: var(--nt-muted); font-size: .9em; font-weight: 650; }
@@ -87,28 +90,37 @@
   .nt-spinner { animation: nt-spin .95s linear infinite; }
 }
 @keyframes nt-spin { to { transform: rotate(360deg); } }
-.nt-card, .nt-source, .nt-dialog { background: #121b25; border: 1px solid var(--nt-line); border-radius: 11px; }
-.nt-card { padding: 18px; }
+.nt-dialog { background: #121b25; border: 1px solid var(--nt-line); border-radius: 8px; }
 .nt-pair { color: #c6d6de; }
-.nt-pair h3 { color: #eef4f6; }
 .nt-pair code { display: block; padding-block: 8px; user-select: all; }
 .nt-qr { display: block; width: min(100%, 264px); margin: auto; border: 8px solid white; border-radius: 6px; }
-.nt-source { display: flex; flex-wrap: wrap; gap: 10px 18px; justify-content: space-between; align-items: center; padding: 12px; }
-.nt-tab { flex: 1 1 190px; min-width: 0; color: var(--nt-muted); }
-.nt-tab div { min-width: 0; }
-.nt-tab :is(strong,span) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nt-tab strong { color: #dce8ee; }
-.nt-tab span { font-size: .87em; }
-.nt-tools, .nt-actions { display: flex; flex-wrap: wrap; gap: 7px; }
-.nt-tools button { font-size: .85em; padding-inline: 8px; }
-.nt-actions button { flex: 1 1 auto; }
+.nt-tools, .nt-actions, .nt-pager { display: flex; gap: 6px; align-items: center; }
+.nt-tools button { background: transparent; border-color: transparent; padding-inline: 9px; }
+.nt-tools button:has(svg:only-child) { min-width: var(--nt-height); }
+.nt-tools button.nt-linked { color: var(--nt-accent); }
+.nt-pager { width: min(100%, 300px); }
+.nt-pager select { text-align: center; }
+.nt-actions button { flex: 1; }
 .nt-empty { display: grid; justify-items: center; gap: 10px; text-align: center; padding: clamp(24px, 8cqw, 90px) 12px; }
 .nt-empty svg { color: var(--nt-accent); }
 .nt-empty p { max-width: 51ch; color: var(--nt-muted); }
 .nt-alert { padding: 10px 12px; color: #ffc4ca; background: #39242d; border: 1px solid #74414b; border-radius: 7px; }
-.nt-answer { border-top: 1px solid var(--nt-line); padding-top: 14px; gap: 8px; color: #d5e1e7; }
+.nt-focus { width: min(100%, 780px); margin: 24px auto; gap: 20px; }
+.nt-answer { gap: 22px; color: #d5e1e7; }
+.nt-answer h3.nt-text { font-size: 20px; font-weight: 500; line-height: 1.4; }
 .nt-text { white-space: pre-wrap; line-height: 1.6; }
-.nt-solution { font-size: 1.18em; font-weight: 600; color: #a2f1e4; }
+.nt-solution { display: flex; gap: 18px; align-items: flex-start; font-size: 28px; font-weight: 650; color: #f0f6f6; }
+.nt-solution .nt-text { line-height: 1.32; min-width: 0; text-wrap: pretty; }
+.nt-letter { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 7px; background: var(--nt-accent); color: #0c141a; font-size: 31px; font-weight: 750; }
+.nt-essay { max-width: 65ch; font-size: 18px; color: #edf4f6; }
+.nt-essay .nt-text { line-height: 1.72; }
+.nt-details { display: flex; gap: 20px; flex-wrap: wrap; border-bottom: 1px solid var(--nt-line); }
+.nt-details button { color: var(--nt-muted); background: transparent; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 10px 0; }
+.nt-details button[aria-expanded=true] { color: var(--nt-accent); border-bottom-color: currentColor; }
+.nt-answer .nt-detail { margin-top: 16px; font-size: 17px; max-width: 65ch; }
+.nt-ask summary { width: fit-content; font-size: 14px; }
+.nt-dialog .nt-solution { font-size: 21px; }
+.nt-dialog .nt-letter { width: 38px; height: 38px; font-size: 22px; }
 .nt summary { cursor: pointer; color: #c6d9e3; font-weight: 600; padding-block: 8px; }
 .nt details[open] > summary { color: var(--nt-accent); margin-bottom: 4px; }
 .nt-follow { display: flex; gap: 8px; margin-top: 4px; }
@@ -128,28 +140,30 @@
 .nt-preview { width: 100%; border-radius: 5px; }
 .nt-history { border-bottom: 1px solid var(--nt-line); padding-bottom: 8px; }
 .nt-history > :not(summary) { margin-block: 10px; }
-.nt-mobile .nt-actions {
+.nt-dock {
   position: sticky;
   bottom: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
   padding: 10px max(10px, (100% - 770px) / 2) calc(10px + env(safe-area-inset-bottom));
   background: #101821;
   border-top: 1px solid var(--nt-line);
 }
 .nt-mobile .nt-actions button { flex-direction: column; font-size: 12px; padding: 8px 2px; gap: 4px; }
-.nt-mobile .nt-tools { width: 100%; }
-.nt-mobile .nt-tools button { flex: 1; padding-inline: 2px; }
 .nt-mobile :is(.nt-follow,button,summary) { scroll-margin-bottom: 100px; }
-@container (max-width: 740px) {
-  .nt-layout { grid-template-columns: minmax(0, 1fr); padding: 16px; }
-  .nt-pair { grid-row: 1; }
-}
-@container (max-width: 450px) {
-  .nt-mobile .nt-layout { padding: 12px; }
-  .nt-card { padding: 14px; }
-  .nt-source { padding: 10px; }
-  .nt-tools button { flex-direction: column; font-size: 12px; gap: 4px; }
-  .nt-tools button:nth-child(2) { flex-grow: 1.5; }
-  .nt h2 { font-size: 1.3em; }
+@container (max-width: 600px) {
+  .nt-focus { margin-top: 10px; gap: 16px; }
+  .nt-brand { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .nt-tools { gap: 0; }
+  .nt-answer { gap: 18px; }
+  .nt-answer h3.nt-text, .nt-essay { font-size: 17px; }
+  .nt-solution { font-size: 22px; gap: 12px; }
+  .nt-letter { width: 38px; height: 38px; font-size: 23px; }
+  .nt-answer .nt-detail { font-size: 16px; }
+  .nt-details { gap: 14px; }
+  .nt-details button { font-size: 13px; }
+  .nt-dock .nt-meta { font-size: 12px; }
 }

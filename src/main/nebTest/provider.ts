@@ -37,7 +37,8 @@ La lingua di answer segue l'impostazione utente. Con auto usa quella richiesta d
 
 function parseAnalysis(content: string): Omit<ExerciseOutput, 'costUsd'> {
   if (!content || content.length > 100000) throw new Error('Analisi vuota o troppo estesa. Riprova su una sezione più breve.')
-  const result = JSON.parse(content)
+  const parsed = JSON.parse(content)
+  const result = Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed
   if (!result || !types.includes(result.type) || !Array.isArray(result.answers) || result.answers.length > 80 ||
       typeof result.warning !== 'string' || typeof result.passage !== 'string' || result.passage.length > 32000 ||
       !result.answers.every((item: unknown) => item && typeof item === 'object' &&
@@ -45,6 +46,23 @@ function parseAnalysis(content: string): Omit<ExerciseOutput, 'costUsd'> {
     throw new Error('Risultato incompleto. Riprova l’analisi.')
   }
   return { type: result.type, answers: result.answers, warning: result.warning, passage: result.passage }
+}
+
+function providerError(status: number, metadata?: { provider_name?: string; raw?: unknown }): Error {
+  let upstream = metadata?.raw
+  if (typeof upstream === 'string') {
+    try { upstream = JSON.parse(upstream) } catch { upstream = null }
+  }
+  const reason = (upstream as { error?: { code?: number; status?: string } } | null)?.error
+  if (reason?.code === 403 || reason?.status === 'PERMISSION_DENIED') {
+    const name = metadata?.provider_name === 'Google' ? 'Google' : 'Il fornitore'
+    return new Error(`${name} ha negato l’accesso (403, OpenRouter ${status}). Contatta il supporto OpenRouter o cambia modello in Opzioni.`)
+  }
+  if (status === 401) return new Error('OpenRouter 401 · Controlla la chiave API.')
+  if (status === 402) return new Error('OpenRouter 402 · Controlla il credito disponibile e il limite della chiave.')
+  if (status === 429) return new Error('OpenRouter 429 · Troppe richieste. Attendi prima di riprovare.')
+  if (status === 502 || status === 503) return new Error(`OpenRouter ${status} · Errore del fornitore. Riprova o cambia modello in Opzioni.`)
+  return new Error(`OpenRouter ${status} · Richiesta rifiutata. Verifica le opzioni del modello.`)
 }
 
 export async function analyzeExercise(input: ExerciseInput, signal: AbortSignal): Promise<ExerciseOutput> {
@@ -56,7 +74,7 @@ export async function analyzeExercise(input: ExerciseInput, signal: AbortSignal)
     method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'X-OpenRouter-Title': 'NEB Test' },
     body: JSON.stringify({
-      model: TEST_MODEL, reasoning: { effort: settings.reasoning }, max_tokens: 16000,
+      model: settings.model, reasoning: { effort: settings.reasoning }, max_tokens: 16000,
       response_format: { type: 'json_schema', json_schema: { name: 'exercise', strict: true, schema } },
       messages: [
         { role: 'system', content: instructions + '\nImpostazioni utente: ' + JSON.stringify({ language: settings.language, instructions: settings.instructions }) },
@@ -66,12 +84,21 @@ export async function analyzeExercise(input: ExerciseInput, signal: AbortSignal)
       ]
     })
   })
-  if (!response.ok) throw new Error(`OpenRouter ha restituito HTTP ${response.status}. Verifica accesso, credito e disponibilità del modello.`)
-  const body = await response.json()
+  const body = await response.json().catch(() => null)
   signal.throwIfAborted()
+  if (!response.ok || body?.error) {
+    const code = body?.error?.code
+    throw providerError(typeof code === 'number' ? code : response.status, body?.error?.metadata)
+  }
+  if (!body) throw new Error('OpenRouter ha restituito una risposta illeggibile.')
   const choice = body.choices?.[0]
+  if (choice?.error) {
+    const code = choice.error.code
+    if (typeof code === 'number') throw providerError(code, choice.error.metadata)
+    throw new Error('Il fornitore non ha completato l’analisi. Riprova o cambia modello in Opzioni.')
+  }
   if (choice?.finish_reason === 'length') throw new Error('Risultato troppo lungo. Analizza una sezione alla volta.')
-  if (body.error || choice?.error || typeof choice?.message?.content !== 'string') throw new Error('Il modello non ha completato l’analisi.')
+  if (typeof choice?.message?.content !== 'string') throw new Error('Il modello non ha completato l’analisi.')
   const parsed = parseAnalysis(choice.message.content)
   const cost = body.usage?.cost
   return { ...parsed, costUsd: Number.isFinite(cost) && cost >= 0 ? cost : 0 }

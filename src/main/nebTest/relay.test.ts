@@ -11,7 +11,7 @@ import { CompanionRelay } from './relay'
 const local = '127.0.0.1'
 const state: TestState = {
   phase: 'idle', status: 'Pronto', history: [], costUsd: 0, model: 'test',
-  settings: { automatic: true, language: 'it', reasoning: 'low', capture: 'text', instructions: '' }
+  settings: { model: 'google/gemini-4-hydrogen', automatic: true, language: 'it', reasoning: 'low', capture: 'text', instructions: '' }
 }
 
 describe('Companion LAN relay', { timeout: 15_000 }, () => {
@@ -45,7 +45,9 @@ describe('Companion LAN relay', { timeout: 15_000 }, () => {
       await relay.start(local)
     }
     const url = new URL(relay.info.url!)
+    expect(relay.info.reached).toBe(false)
     expect(await (await fetch(url)).text()).toBe('companion')
+    expect(relay.info.reached).toBe(true)
     expect(await (await fetch(url.origin + '/assets/app.js')).text()).toBe('app')
     for (const path of ['/index.html', '/assets/%2e%2e/index.html', '/assets/alias.js', '/assets/app.js.map']) {
       expect((await fetch(url.origin + path)).status).toBe(404)

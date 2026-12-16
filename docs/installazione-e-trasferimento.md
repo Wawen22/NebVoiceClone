@@ -1,10 +1,16 @@
-# Installazione e trasferimento — NEB Voice Console 0.4.0
+# Installazione e trasferimento — NEB Voice Console 0.4.3
 
 ## Installazione su Windows
 
-Esegui `NEB-Voice-Console-Setup-0.4.0.exe` su Windows x64 e segui la procedura. L’installer include Electron e le dipendenze. Avvia dal collegamento sul desktop o dal menu Start.
+Esegui `NEB-Voice-Console-Setup-0.4.3.exe` su Windows x64 e segui la procedura. L’installer include Electron e le dipendenze. Avvia dal collegamento sul desktop o dal menu Start.
 
 ## NEB Test e NEB Companion
+
+Nella vista Focus premi **Collega telefono** per aprire il QR e **Telefono collegato** per scollegarlo. Se la pagina contiene più domande, usa le frecce o il selettore per passare da una risposta all’altra. **Spiegazione**, **Fonte** e **Traduzione** si aprono una alla volta, se disponibili.
+
+Per usare il telefono su una rete diversa, seleziona **Internet** nel pannello NEB Companion e genera il QR. Il PC richiede `NEB_COMPANION_HOST_KEY` nell'ambiente Windows; l'installer non contiene la chiave. L'invito e' monouso e scade dopo cinque minuti. La sessione dura al massimo 12 ore e si riconnette nella stessa scheda del telefono. **Scollega telefono** revoca la sessione. Usa solo reti e dati per cui questa connessione e' autorizzata.
+
+In modalita' Internet, il relay conserva temporaneamente messaggi cifrati. Il telefono riceve i risultati recenti, non il testo grezzo, gli indirizzi della scheda o gli screenshot. Il PC deve restare acceso con NEB in esecuzione.
 
 Per la 0.4.0 ricarica **NEB Browser Connector 1.3.0** in `edge://extensions` o `chrome://extensions`. Se manca **Collega a NEB Test**, verifica di aver caricato la cartella `resources\browser-extension` dell’installazione. Per aggiornare un host precedente usa **NEB Live → Configura → Audio → Salva host**.
 
@@ -14,7 +20,9 @@ Per la 0.4.0 ricarica **NEB Browser Connector 1.3.0** in `edge://extensions` o `
 
 La modalità automatica legge la scheda ogni due secondi e attende che il contenuto si stabilizzi. In **Opzioni** puoi scegliere la modalità manuale, il tipo di acquisizione, la lingua, il ragionamento e le istruzioni di scrittura. La lettura considera il documento principale e fino a 32.000 caratteri. Le immagini richiedono la scheda attiva e visibile. Se ci sono campi sensibili o la schermata è troppo pesante, usa la modalità testo.
 
-Il collegamento telefonico HTTP/WebSocket non è cifrato. Usa una rete fidata. Le analisi inviano i materiali a Gemini 4 Hydrogen tramite OpenRouter e usano il credito della chiave configurata. Il costo mostrato somma gli importi ricevuti. Le ultime 20 analisi restano in memoria fino alla chiusura, a una nuova associazione o allo svuotamento della cronologia.
+Il collegamento telefonico HTTP/WebSocket non è cifrato. Usa una rete fidata. Se la pagina resta irraggiungibile, apri **Problemi di connessione? → Configura firewall Windows** sul PC. Con conferma amministratore puoi consentire la porta TCP 48762 soltanto per NEB e la sottorete locale sull’indirizzo scelto. La regola resta attiva fino alla rimozione in Windows Defender Firewall.
+
+In **Opzioni → Modello OpenRouter** puoi scegliere Gemini 4 Hydrogen oppure Qwen 3.8 Omni Flash per la sessione. Le analisi inviano i materiali al modello selezionato e usano il credito della chiave configurata. Il costo mostrato somma gli importi ricevuti. Le ultime 20 analisi restano in memoria fino alla chiusura, a una nuova associazione o allo svuotamento della cronologia.
 
 L'installer non contiene chiavi API, registrazioni personali o impostazioni. Non è firmato con un certificato di distribuzione; Windows può mostrare un avviso di autore sconosciuto.
 

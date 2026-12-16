@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Send, Trash2, X } from 'lucide-react'
-import type { TestResult, TestSettings, TestState } from '../../../shared/nebTest'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { ChevronLeft, ChevronRight, Send, Trash2, X } from 'lucide-react'
+import { TEST_MODELS, type TestResult, type TestSettings, type TestState } from '../../../shared/nebTest'
 import type { SendCommand } from './TestConsole'
 
 interface DialogProps {
@@ -10,7 +10,7 @@ interface DialogProps {
   error: string
 }
 
-function Dialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }): React.JSX.Element {
+export function Dialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }): React.JSX.Element {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current!
@@ -39,7 +39,12 @@ export function SettingsDialog({ settings, send, close, disabled, error }: Dialo
           <option value="manual">Manuale con Analizza</option>
         </select>
       </label>
-      <label>Contenuto da inviare a Gemini
+      <label>Modello OpenRouter
+        <select value={values.model} onChange={(event) => setEdits({ ...edits, model: event.target.value as TestSettings['model'] })}>
+          {Object.entries(TEST_MODELS).map(([id, name]) => <option value={id} key={id}>{name}</option>)}
+        </select>
+      </label>
+      <label>Contenuto da inviare al modello
         <select value={values.capture} onChange={(event) => setEdits({ ...edits, capture: event.target.value as TestSettings['capture'] })}>
           <option value="hybrid">Testo e schermata</option>
           <option value="text">Solo testo</option>
@@ -85,21 +90,49 @@ export function PageDialog({ page, close }: { page: TestState['page']; close: ()
 const typeNames = { choice: 'Scelta multipla', reading: 'Comprensione', writing: 'Scrittura', mixed: 'Esercizio misto', other: 'Esercizio' }
 const timestamp = (time: number): string => new Date(time).toLocaleTimeString('it-IT')
 
-export function Answers({ result }: { result: TestResult }): React.JSX.Element {
+export function Answers({ result, inHistory = false }: { result: TestResult; inHistory?: boolean }): React.JSX.Element {
+  const [index, setIndex] = useState(0)
+  const current = Math.min(index, result.answers.length - 1)
+  const item = result.answers[current]
+  const writing = result.type === 'writing'
+  const match = !writing && item?.answer.trim().match(/^([A-H])[.)]\s+(.+)$/u)
+  const single = match && !/\b[A-H][.)]\s/u.test(match[2]) ? match : null
   return <>
-    <div className="nt-line nt-meta"><span>{typeNames[result.type]}</span><time>{timestamp(result.createdAt)}</time></div>
-    {result.title && <h3 dir="auto">{result.title}</h3>}
+    <div className="nt-line nt-meta">
+      <span dir="auto">{!inHistory && result.title ? result.title : typeNames[result.type]}</span>
+      <span>{writing && item ? `${item.answer.match(/\S+/gu)?.length ?? 0} parole` : inHistory ? timestamp(result.createdAt) : typeNames[result.type]}</span>
+    </div>
     {result.warning && <p className="nt-alert" dir="auto">{result.warning}</p>}
-    {!result.answers.length && <p>Nessuna risposta disponibile. Controlla l’acquisizione della pagina.</p>}
-    {result.answers.map((item, index) => <article className="nt-answer" key={index}>
-      {item.question && <p className="nt-text" dir="auto">{item.question}</p>}
-      <p className="nt-text nt-solution" dir="auto">{item.answer}</p>
-      {result.type === 'writing' && <span className="nt-meta">{item.answer.match(/\S+/gu)?.length ?? 0} parole</span>}
-      {item.explanation && <p className="nt-text" dir="auto">{item.explanation}</p>}
-      {item.evidence && <details><summary>Riferimenti nel testo</summary><p className="nt-text" dir="auto">{item.evidence}</p></details>}
-      {item.translation && <details><summary>Traduzione in italiano</summary><p className="nt-text" dir="auto">{item.translation}</p></details>}
-    </article>)}
+    {result.answers.length > 1 && <div className="nt-pager">
+      <button title="Domanda precedente" aria-label="Domanda precedente" disabled={current === 0} onClick={() => setIndex(current - 1)}><ChevronLeft /></button>
+      <select aria-label="Domanda" value={current} onChange={event => setIndex(Number(event.target.value))}>
+        {result.answers.map((_, position) => <option key={position} value={position}>Domanda {position + 1} di {result.answers.length}</option>)}
+      </select>
+      <button title="Domanda successiva" aria-label="Domanda successiva" disabled={current === result.answers.length - 1} onClick={() => setIndex(current + 1)}><ChevronRight /></button>
+    </div>}
+    {!item ? <p>Nessuna risposta disponibile. Controlla l’acquisizione della pagina.</p> : <article className="nt-answer" key={current}>
+      {item.question && <h3 className="nt-text" dir="auto">{item.question}</h3>}
+      <div className={writing || item.answer.length > 300 ? 'nt-essay' : 'nt-solution'} aria-live="polite">
+        {single && <span className="nt-letter">{single[1]}</span>}
+        <p className="nt-text" dir="auto">{single ? single[2] : item.answer}</p>
+      </div>
+      <AnswerDetails sections={[["Spiegazione", item.explanation], ["Fonte", item.evidence], ["Traduzione", item.translation]]} />
+    </article>}
   </>
+}
+
+function AnswerDetails({ sections }: { sections: [string, string][] }) {
+  const [active, setActive] = useState('')
+  const prefix = useId()
+  const available = sections.filter(([, text]) => text.trim())
+  if (!available.length) return null
+  return <div>
+    <div className="nt-details" role="group" aria-label="Dettagli della risposta">
+      {available.map(([label]) => <button key={label} aria-expanded={active === label} aria-controls={prefix + label}
+        onClick={() => setActive(active === label ? '' : label)}>{label}</button>)}
+    </div>
+    {available.map(([label, text]) => <p className="nt-text nt-detail" id={prefix + label} key={label} hidden={active !== label} dir="auto">{text}</p>)}
+  </div>
 }
 
 export function FollowUp({ resultId, send, disabled, onSuccess }: Pick<DialogProps, 'send' | 'disabled'> & {
@@ -124,7 +157,7 @@ export function HistoryDialog({ history, send, close, disabled, error }: DialogP
   return <Dialog title="Cronologia della sessione" close={close}>
     {history.map((item) => <details className="nt-history" key={item.id} name="nt-history">
       <summary>{timestamp(item.createdAt)} · {item.title || typeNames[item.type]}</summary>
-      <Answers result={item} />
+      <Answers result={item} inHistory />
       <FollowUp resultId={item.id} disabled={disabled} send={send} onSuccess={close} />
     </details>)}
     {!history.length ? <p>Cronologia vuota.</p>

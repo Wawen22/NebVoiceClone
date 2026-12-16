@@ -118,7 +118,11 @@ export class NativeBridge implements InsertionDriver {
       const abort = (): void => {
         fail(new Error('Inserimento interrotto.'))
       }
-      const timer = setTimeout(() => { fail(new Error('Timeout della verifica di Edge (focus perso).')) }, 5000)
+      const timer = setTimeout(() => {
+        fail(new Error(action === 'test-read'
+          ? 'Timeout: il connettore non ha risposto entro 5 secondi. Premi Aggiorna. Se il problema persiste, ricollega la scheda.'
+          : 'Timeout della verifica di Edge (focus perso).'))
+      }, 5000)
       this.pending.set(requestId, { resolve: (value) => { cleanup(); resolve(value) }, reject: fail })
       signal?.addEventListener('abort', abort, { once: true })
       socket.write(encodeFrame({ kind: route, action, requestId, payload, deadline: Date.now() + 2000 }), (error) => { if (error) fail(error) })

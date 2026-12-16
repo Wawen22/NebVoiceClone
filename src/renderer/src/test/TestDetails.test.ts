@@ -4,6 +4,20 @@ import { expect, it } from 'vitest'
 import { PairingPanel } from './PairingPanel'
 import { Answers, PageDialog } from './TestDetails'
 
+it('focuses the first question and keeps multi-select labels together', () => {
+  const item = { question: 'Which?', answer: 'B. Books', explanation: 'Why', evidence: '', translation: '' }
+  const render = (answer: string) => renderToStaticMarkup(createElement(Answers, { result: {
+    id: 'reading', title: 'Lab', createdAt: 0, type: 'reading', warning: '',
+    answers: [{ ...item, answer }, { ...item, question: 'Next question' }]
+  } }))
+  const html = render(item.answer)
+  expect(html).toContain('nt-letter">B</span>')
+  expect(html).toContain('Domanda 1 di 2')
+  expect(html).not.toContain('Next question')
+  expect(html).toContain('aria-expanded="false"')
+  expect(render('A. Music, B. Books')).toContain('A. Music, B. Books')
+})
+
 it('renders answers as plain text with writing counts, references and Italian translations', () => {
   const html = renderToStaticMarkup(createElement(Answers, { result: {
     id: 'writing-1', title: 'Esercizio', createdAt: 0, type: 'writing', warning: '',

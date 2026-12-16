@@ -1,13 +1,23 @@
+export const TEST_MODELS = {
+  'google/gemini-4-hydrogen': 'Gemini 4 Hydrogen',
+  'qwen/qwen3.8-omni-flash': 'Qwen 3.8 Omni Flash'
+} as const
+export const COMPANION_PORT = 48762
+
 export interface PairingInfo {
+  mode?: 'internet'
+  error?: string
   addresses: string[]
   address?: string
   url?: string
   qr?: string
   connected: boolean
   expiresAt?: number
+  reached?: boolean
 }
 
 export interface TestSettings {
+  model: keyof typeof TEST_MODELS
   automatic: boolean
   language: 'auto' | 'en' | 'it' | 'ar'
   reasoning: 'low' | 'medium' | 'high'
@@ -47,8 +57,8 @@ export interface TestState {
 }
 
 export type TestCommand =
-  | { action: 'start' | 'pause' | 'stop' | 'refresh' | 'analyze' | 'clear' | 'unpair' }
-  | { action: 'pair'; address?: string }
+  | { action: 'start' | 'pause' | 'stop' | 'refresh' | 'analyze' | 'clear' | 'unpair' | 'allowPhone' }
+  | { action: 'pair'; address?: string; mode?: 'internet' }
   | { action: 'settings'; settings: Partial<TestSettings> }
   | { action: 'followup'; text: string; resultId: string }
 

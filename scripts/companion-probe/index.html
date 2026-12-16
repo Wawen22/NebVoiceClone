@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>NEB Companion | Prova connettivita</title>
+  <style>
+    :root { color-scheme: light; background: #f4f7f5; color: #162624; font: 16px Georgia, serif; }
+    main { max-width: 34rem; margin: 3rem auto; padding: 0 1rem; }
+    h1 { font-size: 2rem; }
+    p, label { line-height: 1.5; }
+    input, button { font: inherit; border: 1px solid #427367; border-radius: 4px; padding: .65rem; }
+    input { box-sizing: border-box; display: block; width: 100%; margin: .25rem 0 1rem; }
+    button { color: white; background: #235d50; margin: .2rem .3rem .2rem 0; }
+    button:disabled { opacity: .65; }
+    output { display: block; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>NEB Companion</h1>
+    <p>Prova di connettivit&agrave; con dati fittizi</p>
+    <label for="code">Codice di prova</label>
+    <input id="code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="button" value="ping">Invia Ping (PC)</button>
+    <button type="button" value="pong">Rispondi Pong (telefono)</button>
+    <button type="button" value="status">Aggiorna stato</button>
+    <output aria-live="polite" id="result">Nessuna richiesta inviata.</output>
+  </main>
+  <script type="module">
+    const code = document.querySelector('#code')
+    const result = document.querySelector('#result')
+    const buttons = [...document.querySelectorAll('button')]
+    const messages = { idle: 'In attesa del Ping.', ping: 'Ping ricevuto. In attesa del Pong.', pong: 'Pong ricevuto. Prova completata.' }
+    for (const button of buttons) {
+      button.addEventListener('click', async () => {
+        const key = code.value.trim()
+        if (!key) { result.value = 'Inserisci il codice di prova.'; code.focus(); return }
+        const action = button.value
+        const headers = { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }
+        buttons.forEach(control => { control.disabled = true })
+        result.value = 'Richiesta in corso...'
+        try {
+          const response = await fetch('/api/probe', {
+            method: action === 'status' ? 'GET' : 'POST', headers, cache: 'no-store',
+            body: action === 'status' ? undefined : JSON.stringify({ action }), signal: AbortSignal.timeout(12000)
+          })
+          const data = await response.json().catch(() => ({}))
+          result.value = response.ok ? (messages[data.state] ?? 'Risposta inattesa.') : (data.error ?? `Errore HTTP ${response.status}.`)
+        } catch {
+          result.value = 'Connessione non riuscita. Riprova da questo dispositivo.'
+        } finally {
+          buttons.forEach(control => { control.disabled = false })
+        }
+      })
+    }
+  </script>
+</body>
+</html>

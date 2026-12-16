@@ -5,7 +5,7 @@ import { networkInterfaces } from 'node:os'
 import { extname, join } from 'node:path'
 import QRCode from 'qrcode'
 import { WebSocket, WebSocketServer } from 'ws'
-import type { PairingInfo, TestState } from '../../shared/nebTest'
+import { COMPANION_PORT, type PairingInfo, type TestState } from '../../shared/nebTest'
 
 const pairingLifetime = 5 * 60_000
 const loopback = '127.0.0.1'
@@ -55,6 +55,7 @@ interface Listener {
   sockets: WebSocketServer
   address: string
   host: string
+  reached?: boolean
   resume?: string
   client?: WebSocket
   invite?: { token: string; url: string; qr: string; expiresAt: number; timer: NodeJS.Timeout }
@@ -74,7 +75,7 @@ export class CompanionRelay {
     const listener = this.listener
     const invite = listener?.invite
     return {
-      addresses: localAddresses(), address: listener?.address, connected: !!listener?.client,
+      addresses: localAddresses(), address: listener?.address, connected: !!listener?.client, reached: listener?.reached,
       url: invite?.url, qr: invite?.qr, expiresAt: invite?.expiresAt
     }
   }
@@ -107,6 +108,10 @@ export class CompanionRelay {
           response.writeHead(404).end()
           return
         }
+        if (file.type.startsWith('text/html') && !listener.reached) {
+          listener.reached = true
+          this.onChange()
+        }
         response.writeHead(200, {
           'Content-Type': file.type,
           'Cache-Control': 'no-store',
@@ -126,7 +131,7 @@ export class CompanionRelay {
       })
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject)
-        server.listen(0, address, () => {
+        server.listen(address === loopback ? 0 : COMPANION_PORT, address, () => {
           server.off('error', reject)
           resolve()
         })
@@ -177,6 +182,7 @@ export class CompanionRelay {
     const url = 'http://' + listener.host + '/#' + token
     const qr = await QRCode.toDataURL(url, { width: 320, margin: 4 })
     if (this.listener !== listener || listener.client) return
+    listener.reached = false
     const timer = setTimeout(() => {
       if (listener.invite?.token === token && this.listener === listener) void this.close()
     }, pairingLifetime)

@@ -19,6 +19,73 @@ function fixture() {
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
+it('keeps manual results until an explicit read and allows a new analysis after a timeout', async () => {
+  const { session, read, solve } = fixture()
+  session.command({ action: 'settings', settings: { automatic: false, capture: 'text' } })
+  session.command({ action: 'start' })
+  await settle()
+  session.command({ action: 'analyze' })
+  await settle()
+  const first = session.state.currentId
+  expect(first).toBeTruthy()
+  expect(read).toHaveBeenCalledTimes(3)
+  read.mockClear()
+  read.mockRejectedValueOnce(new Error('Timeout Edge'))
+  await session.poll()
+  await session.poll()
+  expect(read).not.toHaveBeenCalled()
+  expect(session.state.currentId).toBe(first)
+  session.command({ action: 'analyze' })
+  await settle()
+  expect(session.state.error).toContain('Timeout')
+  expect(solve).toHaveBeenCalledTimes(1)
+  read.mockResolvedValue({ ...page, revision: 'next', text: 'What time does the train depart?' })
+  session.command({ action: 'analyze' })
+  await settle()
+  expect(solve).toHaveBeenCalledTimes(2)
+  expect(solve.mock.calls[1][0].page.text).toBe('What time does the train depart?')
+  expect(session.state.currentId).not.toBe(first)
+  expect(session.state.error).toBeFalsy()
+})
+
+it('recovers a manual result after a failed final check without paying for another analysis', async () => {
+  const { session, read, solve } = fixture()
+  session.command({ action: 'settings', settings: { automatic: false, capture: 'text' } })
+  read.mockResolvedValueOnce(page).mockRejectedValueOnce(new Error('Timeout'))
+  session.command({ action: 'analyze' })
+  await settle()
+  expect(session.state.currentId).toBeUndefined()
+  expect(session.state.status).toContain('Verifica della scheda non riuscita')
+  expect(session.state.history).toHaveLength(1)
+  session.command({ action: 'refresh' })
+  await settle()
+  expect(session.state.currentId).toBe(session.state.history[0].id)
+  expect(solve).toHaveBeenCalledTimes(1)
+})
+
+it('distinguishes upstream permission denial from a lack of credit and hides raw details', async () => {
+  vi.stubEnv('OPENROUTER_API_KEY', 'local-test')
+  const raw = JSON.stringify({ error: { code: 403, status: 'PERMISSION_DENIED', message: 'private details' } })
+  const error = { code: 502, metadata: { provider_name: 'Google', raw } }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ error }, { status: 502 }))
+    .mockResolvedValueOnce(Response.json({ error: { code: 402 } }, { status: 402 })))
+  const input = { page, settings: fixture().session.state.settings, passage: '' }
+  await expect(analyzeExercise(input, new AbortController().signal)).rejects.toThrow(/Google.*403.*502.*Opzioni/)
+  await expect(analyzeExercise(input, new AbortController().signal)).rejects.toThrow(/402.*credito/)
+})
+
+it('allows a deliberate model switch and accepts the single result returned by Qwen', async () => {
+  vi.stubEnv('OPENROUTER_API_KEY', 'local-test')
+  const { session } = fixture()
+  session.command({ action: 'settings', settings: { model: 'qwen/qwen3.8-omni-flash' } })
+  expect(session.state.model).toBe('qwen/qwen3.8-omni-flash')
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify([output]) } }] }))
+  vi.stubGlobal('fetch', fetcher)
+  const result = await analyzeExercise({ page, settings: session.state.settings, passage: '' }, new AbortController().signal)
+  expect(JSON.parse(fetcher.mock.calls[0][1].body).model).toBe(session.state.model)
+  expect(result.answers[0].answer).toBe('Modena')
+})
+
 it('follows changes in one tab, deduplicates reads and carries the passage across pages', async () => {
   const { session, read, solve } = fixture()
   session.command({ action: 'start' }); await settle()

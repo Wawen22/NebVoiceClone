@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { TestSettings, TestState } from '../../shared/nebTest'
+import { TEST_MODELS, type TestSettings, type TestState } from '../../shared/nebTest'
 import { analyzeExercise, TEST_MODEL, type ExerciseInput } from './provider'
 
 type ReadPage = (sessionId: string, image: boolean, signal: AbortSignal) => Promise<unknown>
@@ -15,7 +15,8 @@ function settings(value: unknown, current: TestSettings): TestSettings {
   const update = record(value)
   if (Object.keys(update).some(key => !Object.hasOwn(current, key))) throw new Error('Opzione sconosciuta.')
   const next = { ...current, ...update }
-  if (typeof next.automatic !== 'boolean' || !['it', 'en', 'ar', 'auto'].includes(next.language)
+  if (typeof next.model !== 'string' || !Object.hasOwn(TEST_MODELS, next.model)
+      || typeof next.automatic !== 'boolean' || !['it', 'en', 'ar', 'auto'].includes(next.language)
       || !['low', 'medium', 'high'].includes(next.reasoning) || !['hybrid', 'text', 'image'].includes(next.capture)
       || typeof next.instructions !== 'string' || next.instructions.length > 1200) throw new Error('Opzioni NEB Test non valide.')
   return next
@@ -49,7 +50,7 @@ function exerciseText(text: string): string {
 export class TestSession {
   readonly state: TestState = {
     phase: 'idle', status: 'In attesa della scheda.', history: [], costUsd: 0, model: TEST_MODEL,
-    settings: { automatic: true, language: 'auto', reasoning: 'medium', capture: 'hybrid', instructions: '' }
+    settings: { model: TEST_MODEL, automatic: true, language: 'auto', reasoning: 'medium', capture: 'hybrid', instructions: '' }
   }
   private sessionId = ''
   private mode: Phase = 'idle'
@@ -130,6 +131,7 @@ export class TestSession {
         const next = settings(command.settings, this.state.settings)
         this.cancel(this.mode)
         this.state.settings = next
+        this.state.model = next.model
         this.pageKey = this.observed = ''
         delete this.state.page
         delete this.state.currentId
@@ -159,7 +161,7 @@ export class TestSession {
   }
 
   async poll(): Promise<void> {
-    if (this.mode === 'watching' && !this.reading && !this.analysis) await this.capture('poll')
+    if (this.state.settings.automatic && this.mode === 'watching' && !this.reading && !this.analysis) await this.capture('poll')
   }
 
   private async capture(action: 'poll' | 'start' | 'analyze' | 'refresh'): Promise<void> {
@@ -220,19 +222,23 @@ export class TestSession {
   private async analyze(source: Source, key: string, followup?: ExerciseInput['followup']): Promise<void> {
     const operation = new AbortController()
     this.analysis = operation
-    this.update('Gemini sta analizzando la richiesta…')
+    this.update(TEST_MODELS[this.state.settings.model] + ' sta analizzando la richiesta…')
     try {
       const output = await this.solve({ ...source, settings: { ...this.state.settings }, followup }, operation.signal)
       if (operation.signal.aborted) return
       this.state.costUsd += output.costUsd
       // The exercise can advance while the model is working. Never label an old result as current.
       let stillCurrent = true
+      let verificationFailed = false
       if (key && this.state.browser) {
         try {
           const current = snapshot(await this.read(this.sessionId, !source.page.text, operation.signal), this.sessionId, this.state.browser.origin)
           stillCurrent = current.revision === this.revision && exerciseText(current.text) === this.observed &&
             (source.page.text !== '' || current.image === source.page.image)
-        } catch { stillCurrent = false }
+        } catch {
+          stillCurrent = false
+          verificationFailed = true
+        }
         if (operation.signal.aborted) return
       }
       const result = { id: randomUUID(), title: source.page.title, type: output.type, answers: output.answers, warning: output.warning, createdAt: Date.now() }
@@ -254,7 +260,8 @@ export class TestSession {
         delete this.state.page
         this.observed = this.pageKey = ''
       }
-      this.update(stillCurrent ? 'Analisi completata.' : 'Pagina cambiata. Il risultato precedente è in cronologia.')
+      this.update(verificationFailed ? 'Verifica della scheda non riuscita. Risposta salvata in Cronologia. Premi Aggiorna per verificare la pagina.'
+        : stillCurrent ? 'Analisi completata.' : 'Pagina cambiata. Il risultato precedente è in cronologia.')
       if (this.mode === 'watching') void this.poll()
     } catch (error) {
       if (operation.signal.aborted) return
