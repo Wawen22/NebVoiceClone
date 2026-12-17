@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { del, get, put } from '@vercel/blob'
+import { Conflict, load, save as store } from '../storage.js'
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 const equals = (first, second) => typeof first === 'string' && typeof second === 'string' &&
@@ -7,37 +7,34 @@ const equals = (first, second) => typeof first === 'string' && typeof second ===
 const token = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const encrypted = (value, max) => typeof value === 'string' && value.length >= 40 &&
   value.length <= max && /^[A-Za-z0-9+/]+={0,2}$/.test(value)
-const options = { access: 'private' }
 
 export default async function handler(request, response) {
   response.setHeader('Cache-Control', 'no-store')
   const reply = (status, payload) => response.status(status).json(payload)
   const secret = request.headers.authorization?.slice(7)
   const body = request.body
-  if (request.method !== 'POST' || !body || !/^[a-f0-9]{32}$/.test(body.room) ||
+  if (request.method !== 'POST' || typeof body?.room !== 'string' || !/^[a-f0-9]{32}$/.test(body.room) ||
       !request.headers.authorization?.startsWith('Bearer ') || !token(secret)) return reply(400, {})
   const { action, room, payload } = body
   const owner = process.env.NEB_COMPANION_HOST_KEY?.trim()
   if (action === 'create' && (!token(owner) || !equals(secret, owner) || !token(body.desktop) || !token(body.invite))) {
     return reply(403, {})
   }
-  const pathname = `companion/${room}.json`
+  const key = `neb:companion:${room}`
   try {
     const now = Date.now()
     if (action === 'create') {
-      await put(pathname, JSON.stringify({ desktop: body.desktop, invite: body.invite, inviteUntil: now + 300_000,
-        until: now + 12 * 60 * 60_000, onlineAt: now }), { ...options, ttlDays: 1 })
+      const inviteUntil = now + 300_000
+      await store(key, null, { desktop: body.desktop, invite: body.invite, inviteUntil,
+        until: now + 12 * 60 * 60_000, onlineAt: now }, inviteUntil)
       return reply(201, {})
     }
-    const blob = await get(pathname, { ...options, useCache: false, headers: { 'Accept-Encoding': 'identity' } })
-    if (!blob?.stream) return reply(410, {})
-    const state = await new Response(blob.stream).json()
-    if (state.until <= now) return reply(410, {})
+    const { raw, state } = await load(key)
+    if (!state || state.until <= now) return reply(410, {})
     const verifier = hash(secret)
     const desktop = equals(verifier, state.desktop)
     const phone = equals(verifier, state.phone)
-    const save = async () => put(pathname, JSON.stringify(state), { ...options, ttlDays: 1,
-      allowOverwrite: true, ifMatch: blob.blob.etag })
+    const save = () => store(key, raw, state, state.phone ? state.until : state.inviteUntil)
     if (action === 'join') {
       if (phone) return reply(200, {})
       if (state.phone || state.inviteUntil <= now || !token(body.phone) || !equals(verifier, state.invite)) return reply(410, {})
@@ -48,7 +45,7 @@ export default async function handler(request, response) {
     }
     if (!desktop && !phone) return reply(403, {})
     if (desktop && action === 'close') {
-      await del(pathname, options)
+      await store(key, raw, null, 0)
       return reply(200, {})
     }
     if (desktop && action === 'desktop') {
@@ -73,9 +70,8 @@ export default async function handler(request, response) {
     }
     return reply(403, {})
   } catch (error) {
-    const kind = error?.constructor?.name
-    if (['BlobPreconditionFailedError', 'BlobAlreadyExistsError'].includes(kind)) return reply(409, {})
-    console.error('Companion storage failure', kind)
+    if (error instanceof Conflict) return reply(409, {})
+    console.error('Companion storage failure', error?.constructor?.name)
     return reply(503, {})
   }
 }

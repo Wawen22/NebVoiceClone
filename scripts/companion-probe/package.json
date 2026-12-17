@@ -2,5 +2,5 @@
   "name": "neb-companion-probe",
   "private": true,
   "type": "module",
-  "dependencies": { "@vercel/blob": "^2.0.0" }
+  "dependencies": { "@upstash/redis": "1.41.1" }
 }
